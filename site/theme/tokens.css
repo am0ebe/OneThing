@@ -1,0 +1,99 @@
+/* ════════════════════════════════════════════════════════════════════════
+   tokens.css — THE design knob.  Re-skin the whole tree by editing THIS file.
+
+   One axis: MODE = day / night → data-md-color-scheme  default / slate.
+     sets the neutrals (bg, surfaces, text) + accent. 1st visit follows the
+     clock (daynight.js), then the header toggle wins (Material persists it,
+     one key for the whole site).
+
+   theme.css + kb.css read ONLY these variables — never raw colours — so a new
+   look = edit values here (or swap this file) and rebuild. Nothing else changes.
+   ════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* shape + rhythm (shared everywhere) */
+  --kb-radius:       14px;
+  --kb-radius-sm:     8px;
+  --kb-radius-pill:  999px;
+  --kb-gap:          1rem;
+  --kb-elevation:    0 6px 22px rgba(0,0,0,.18);
+  --kb-border-w:     1px;
+  --kb-font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --kb-font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
+}
+
+/* ── MODE: NIGHT — neutrals (deep teal-charcoal) ───────────────────────────*/
+[data-md-color-scheme="slate"] {
+  --kb-bg:            #0e1a16;
+  --kb-surface:       #16241f;
+  --kb-surface-2:     #1d2f28;
+  --kb-ink:           #e7efe6;
+  --kb-ink-muted:     #8ea69a;
+  --kb-border-color:  #2a3d35;
+  --kb-accent:        #b9e873;
+  --kb-accent-ink:    #0e1a16;
+  --kb-link:          #9fe0b8;   /* mint: reads as "clickable", distinct from the lime active-nav accent */
+  --kb-link-hover:    #d4f7a6;
+  --kb-sel:           #2b3431;   /* sidebar: selected item = neutral grey pill */
+  --kb-dir:           #d6c48f;   /* sidebar: dirs = subtle sand tint */
+  --kb-dir-bg:        rgba(214, 196, 143, .07);   /* sidebar: dir row bar */
+  --kb-flash:         rgba(185, 232, 115, .18);   /* jump target glow (accent, faint) */
+  --kb-mark-bg:       #3f6b22;   /* palette search hits: dark green, light ink (lime + white hurt) */
+  --kb-mark-ink:      #f1f8e9;
+  /* top tabs: areas left = mint (stable) · projects right = amber (come and go) */
+  --kb-tab-area-bg:   rgba(159, 224, 184, .10);
+  --kb-viz-1:         #3987e5;   /* chart bars (dark step) */
+  --kb-viz-ink:       #c3c2b7;   /* axis + labels = secondary ink, never the series colour */
+  --kb-tab-area-sel:  #9fe0b8;
+  --kb-tab-pr-bg:     rgba(232, 184, 106, .12);
+  --kb-tab-pr-sel:    #e8b86a;
+  --kb-tab-cold-bg:   rgba(140, 200, 240, .12);   /* ❄️ frozen = ice */
+  --kb-tab-cold-sel:  #8cc8f0;
+  --kb-tab-meta-bg:   rgba(196, 164, 240, .22);   /* generated pages = lilac */
+  --kb-tab-meta-sel:  #c4a4f0;
+}
+/* ── MODE: DAY — neutrals (warm off-white) ─────────────────────────────────*/
+[data-md-color-scheme="default"] {
+  --kb-bg:            #f3f6f1;
+  --kb-surface:       #ffffff;
+  --kb-surface-2:     #eef2ea;
+  --kb-ink:           #18241f;
+  --kb-ink-muted:     #5b6b62;
+  --kb-border-color:  #e0e6dd;
+  --kb-accent:        #2f7d4f;   /* lime is too hot on white → deeper green */
+  --kb-accent-ink:    #ffffff;
+  --kb-link:          #1f7a5c;   /* deep teal-green */
+  --kb-link-hover:    #0f5a40;
+  --kb-sel:           #e2e6e1;
+  --kb-dir:           #7a5f1c;
+  --kb-dir-bg:        rgba(122, 95, 28, .07);
+  --kb-flash:         rgba(47, 125, 79, .16);
+  --kb-mark-bg:       #cfe6c4;
+  --kb-mark-ink:      #10301d;
+  --kb-tab-area-bg:   rgba(31, 122, 92, .07);
+  --kb-viz-1:         #2a78d6;   /* chart bars (light step) */
+  --kb-viz-ink:       #52514e;
+  --kb-tab-area-sel:  #3f9e78;
+  --kb-tab-pr-bg:     rgba(181, 118, 28, .08);
+  --kb-tab-pr-sel:    #d39a3c;
+  --kb-tab-cold-bg:   rgba(40, 120, 180, .08);
+  --kb-tab-cold-sel:  #5a9fd4;
+  --kb-tab-meta-bg:   rgba(110, 70, 190, .14);
+  --kb-tab-meta-sel:  #8f6ad0;
+}
+
+/* ── map the resolved tokens onto Material's own variables ─────────────────
+   (var() resolves against whatever --kb-* the MODE block put in scope) */
+[data-md-color-scheme] {
+  --md-default-bg-color:           var(--kb-bg);
+  --md-default-fg-color:           var(--kb-ink);
+  --md-default-fg-color--light:    var(--kb-ink-muted);
+  --md-default-fg-color--lighter:  var(--kb-ink-muted);
+  --md-default-fg-color--lightest: var(--kb-border-color);
+  --md-primary-fg-color:           var(--kb-bg);
+  --md-primary-bg-color:           var(--kb-ink);
+  --md-accent-fg-color:            var(--kb-accent);
+  --md-typeset-a-color:            var(--kb-accent);
+}
+[data-md-color-scheme="slate"]   { --md-code-bg-color:#0a1310; --md-code-fg-color:#cfe0cc; }
+[data-md-color-scheme="default"] { --md-code-bg-color:#eef2ea; --md-code-fg-color:#233a2d; }

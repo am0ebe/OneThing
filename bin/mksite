@@ -639,7 +639,11 @@ def gen_assets():
             shutil.copy2(f, adir / "vendor" / f.name)
     # site settings for the front end (who counts as "owner", base url, title) - loaded before kb.js
     conf = {"owner": kitconf.OWNER, "others": list(kitconf.OTHERS), "url": kitconf.URL, "title": TITLE}
-    (adir / "kb_conf.js").write_text("window.KBKIT = " + json.dumps(conf, ensure_ascii=False) + ";\n", encoding="utf-8")
+    extra = ""
+    if kitconf.EDITOR_URL:                             # `e` key opens the source (opt-in: also exposes the root path)
+        conf["editor_url"] = kitconf.EDITOR_URL
+        extra = "window.KB_GO = " + json.dumps(str(ROOT)) + ";\n"
+    (adir / "kb_conf.js").write_text("window.KBKIT = " + json.dumps(conf, ensure_ascii=False) + ";\n" + extra, encoding="utf-8")
     # design system -> stage/theme/ (own folder, swap to re-skin)
     if KBTHEME.is_dir():
         tdir = STAGE / "theme"

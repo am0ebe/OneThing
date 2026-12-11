@@ -27,12 +27,14 @@ DEFAULTS = {
     "host": "127.0.0.1",         # kbserve bind address · 0.0.0.0 = LAN (phone)
     "port": 8020,
     "url": "",                   # base url for links printed by tools · "" = http://host:port
+    "serve_names": [],           # extra host names kbserve accepts in the Host header (DNS-rebinding guard)
     "owner": "🙋",               # moji that marks an item only YOU can move (the needs inbox)
     "others": ["🤖", "👤"],      # other owner moji (agent · another person)
     "projects_dir": "pr",        # finite projects live under <root>/<projects_dir>/<name>/
     "archive_dir": "pr/.old",    # archived projects (off the site)
     "private_areas": [],         # areas whose item text never reaches a generated page (counts only)
     "html_publish": [],          # dir globs whose raw .html/.js/.css are published as-is (opt-in)
+    "editor_url": "",            # `e` key opens the source in an editor: url template with {path} {line} · "" = off
     "areas": {},                 # code -> {emoji, label} · order = tab order
     "projects": {},              # name -> {emoji, label, parked?}
 }
@@ -79,6 +81,7 @@ ADDR = f"{HOST}:{PORT}"
 _shown = "localhost" if HOST in ("127.0.0.1", "0.0.0.0", "") else HOST
 URL = (os.environ.get("KBKIT_URL") or CFG["url"] or f"http://{_shown}:{PORT}").rstrip("/")
 
+SERVE_NAMES = [str(n) for n in CFG["serve_names"]]
 TITLE = str(CFG["title"])
 AUTHOR = str(CFG["author"])
 OWNER = str(CFG["owner"])
@@ -87,6 +90,7 @@ PROJECTS_DIR = str(CFG["projects_dir"]).strip("/")
 ARCHIVE_DIR = str(CFG["archive_dir"]).strip("/")
 PRIVATE_AREAS = set(CFG["private_areas"])
 HTML_PUBLISH = list(CFG["html_publish"])
+EDITOR_URL = str(CFG["editor_url"])
 
 
 def _entries(tbl: dict) -> list[tuple[str, str, str, bool]]:

@@ -1,0 +1,117 @@
+/* ════════════════════════════════════════════════════════════════════════
+   theme.css — applies the design *language* (round, pill, accent, airy) to
+   the MkDocs-Material elements. Reads ONLY tokens.css variables — no raw
+   colours here, so re-skinning happens in tokens.css alone.
+   ════════════════════════════════════════════════════════════════════════ */
+
+:root { --md-text-font: var(--kb-font); --md-code-font: var(--kb-font-mono); }
+body, input, button { font-family: var(--kb-font); }
+
+/* ── header: blend into the canvas, hairline divider ───────────────────────*/
+.md-header {
+  background: var(--kb-bg);
+  color: var(--kb-ink);
+  box-shadow: none;
+  border-bottom: var(--kb-border-w) solid var(--kb-border-color);
+}
+.md-header__title { font-weight: 600; min-width: 0; }
+/* a long page title in the header can widen a phone's layout viewport (page zooms
+   out, tiny text). Clip so the page is always exactly screen wide. */
+body { overflow-x: clip; }
+
+/* ── top tabs → pills, accent on the active area ───────────────────────────*/
+.md-tabs { background: var(--kb-bg); color: var(--kb-ink); }
+/* Material caps the tab strip at ~61rem (.md-grid) → later tabs (so/tr/…) get
+   clipped off-screen. Use the full width and spread the (emoji-only) tabs evenly
+   across it on a single row — no wrap/line-break. On a too-narrow viewport the
+   rail scrolls sideways rather than wrapping. */
+.md-tabs__inner.md-grid { max-width: none; }
+.md-tabs__list {
+  flex-wrap: nowrap; width: 100%;
+  justify-content: space-evenly; overflow-x: auto;
+}
+.md-tabs__item { flex: 0 1 auto; }
+.md-tabs__link {
+  opacity: 1; margin: .25rem .1rem; padding: .3rem .55rem;
+  border-radius: var(--kb-radius-pill); white-space: nowrap;
+  color: var(--kb-ink-muted); font-weight: 500; transition: background .15s, color .15s;
+}
+.md-tabs__link:hover { background: var(--kb-surface-2); color: var(--kb-ink); }
+.md-tabs__link--active {
+  background: var(--kb-accent); color: var(--kb-accent-ink); font-weight: 600;
+}
+
+/* ── sidebar + TOC: accent the active page ─────────────────────────────────*/
+.md-nav__link--active, .md-nav__link--active code { color: var(--kb-accent) !important; }
+.md-nav__item .md-nav__link:hover { color: var(--kb-accent); }
+.md-nav__link:focus { color: var(--kb-accent); }
+/* left tree: selected = grey bar · dirs = subtle tinted bar, one piece incl. the › chevron · square corners
+   dir row = label.md-nav__link (no landing) or div.md-nav__container (a landing + chevron label) */
+.md-sidebar--primary .md-nav__item--nested > .md-nav__link,
+.md-sidebar--primary .md-nav__item--nested > .md-nav__container {
+  color: var(--kb-dir); font-weight: 600;
+  padding-left: .4rem; margin-left: -.4rem; margin-top: .15rem; border-radius: 0;
+}
+/* grey bar only on the open path (dirs = color + bold, bar = "you are here") */
+.md-sidebar--primary .md-nav__item--nested.md-nav__item--active > .md-nav__link,
+.md-sidebar--primary .md-nav__item--nested.md-nav__item--active > .md-nav__container { background: var(--kb-sel); }
+.md-sidebar--primary .md-nav__container > .md-nav__link { color: inherit; margin-top: 0; }
+.md-sidebar--primary .md-nav__link--active:not(.md-nav__container > *) {
+  background: var(--kb-sel); border-radius: 0; padding: .1rem .4rem; margin-left: -.4rem;
+}
+.md-sidebar--primary .md-nav__container:has(> .md-nav__link--active) { background: var(--kb-sel); }
+.md-sidebar--primary .md-nav__container > .md-nav__link--active { color: var(--kb-accent) !important; }
+/* jump target glow (kb.js flashTarget) */
+.kb-flash { animation: kb-flash 1.6s ease-out; }
+@keyframes kb-flash { 0%, 35% { background: var(--kb-flash); box-shadow: 0 0 0 .3rem var(--kb-flash); } 100% { background: transparent; box-shadow: none; } }
+
+/* ── content cards: code, admonitions, tables get rounded + bordered ───────*/
+.md-typeset pre > code,
+.md-typeset > pre {
+  border-radius: var(--kb-radius);
+}
+.md-typeset .highlight, .md-typeset pre {
+  border-radius: var(--kb-radius); overflow: hidden;
+}
+.md-typeset .admonition, .md-typeset details {
+  border-radius: var(--kb-radius);
+  border: var(--kb-border-w) solid var(--kb-border-color);
+  border-left: 3px solid var(--kb-accent);
+  box-shadow: var(--kb-elevation);
+}
+.md-typeset table:not([class]) {
+  border-radius: var(--kb-radius); overflow: hidden;
+  border: var(--kb-border-w) solid var(--kb-border-color);
+}
+.md-typeset table:not([class]) th { background: var(--kb-surface-2); }
+
+/* links: mint ink + soft underline (always visible = "clickable"), hover = tinted pill.
+   [data-md-color-scheme] in the selector: Material's indigo palette sets its own link
+   colour with higher specificity, so beat it here, not with !important. Tiles/chips/rows opt out. */
+[data-md-color-scheme] .md-typeset a:not([class]) {
+  color: var(--kb-link); font-weight: 500; text-decoration: none;
+  background-image: linear-gradient(color-mix(in srgb, var(--kb-link) 38%, transparent), color-mix(in srgb, var(--kb-link) 38%, transparent));
+  background-size: 100% 1px; background-position: 0 100%; background-repeat: no-repeat;
+  border-radius: 3px; transition: color .15s, background-color .15s;
+}
+[data-md-color-scheme] .md-typeset a:not([class]):hover,
+[data-md-color-scheme] .md-typeset a:not([class]):focus-visible {
+  color: var(--kb-link-hover); text-decoration: none;
+  background-color: color-mix(in srgb, var(--kb-link) 14%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--kb-link) 14%, transparent);
+}
+[data-md-color-scheme] .md-typeset a:not([class]) code { color: inherit; }
+
+/* inline code chips */
+.md-typeset code {
+  border-radius: var(--kb-radius-sm); padding: .1em .4em;
+  border: var(--kb-border-w) solid var(--kb-border-color);
+}
+
+/* homepage tiles + recent live i assets/kb.css (.kb-tiles / .kb-recent) */
+
+/* search field (Material header search, if present) + buttons rounded */
+.md-search__form, .md-search__input { border-radius: var(--kb-radius-pill); }
+
+/* selection + focus use the accent */
+::selection { background: var(--kb-accent); color: var(--kb-accent-ink); }

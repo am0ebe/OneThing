@@ -9,6 +9,7 @@ author = ""
 host = "127.0.0.1"           # 0.0.0.0 = reachable from your LAN (phone) — the edit API stays token-gated
 port = 8020
 url  = ""                    # base url tools print in links · "" = http://localhost:<port>
+serve_names = []             # extra host names kbserve accepts (e.g. ["mybox"] when you open http://mybox:8020)
 
 owner  = "🙋"                # leading moji = "only I can do this" -> needs inbox
 others = ["🤖", "👤"]        # agent · another person
@@ -17,6 +18,7 @@ projects_dir = "pr"          # finite projects: <root>/pr/<name>/
 archive_dir  = "pr/.old"     # finished projects, off the site
 private_areas = []           # e.g. ["health"]: counts only, item text never reaches a page
 html_publish  = []           # e.g. ["pr/*/proto"]: raw html published as-is
+editor_url    = ""           # `e` key opens the page's source, e.g. "vscode://file{path}:{line}" · "" = off
 
 # Areas = ongoing responsibilities, one top-level folder each. Order = tab order.
 [areas]
