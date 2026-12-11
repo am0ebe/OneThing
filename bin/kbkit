@@ -27,7 +27,7 @@ VERBS = [
     ("init", "start", None, "new tree in a folder: kbkit.toml + one folder per area and project (never overwrites)"),
     ("config", "start", None, "print the settings in use and where each came from"),
     ("build", "site", ["mksite"], "markdown tree -> html site (mksite)"),
-    ("serve", "site", ["mksite", "--serve"], "build, then serve live (mksite --serve)"),
+    ("serve", "site", ["mksite", "--static"], "build, then serve with search + in-place edit (kbserve)"),
     ("link", "site", ["kblink"], "md file [heading] -> site url"),
     ("needs", "todos", ["needs"], "inbox: what waits on you (accept / question / device test / plan)"),
     ("next", "todos", ["pile"], "top 10 ranked: what to do next (pile)"),
@@ -153,6 +153,24 @@ def cmd_config(args):
     return 0
 
 
+# ── serve ───────────────────────────────────────────────────────────────────
+def cmd_serve(args):
+    """build -> make sure the edit token exists -> serve the site + edit API (kbserve)."""
+    if args and args[0] in ("-h", "--help"):
+        print("usage: kbkit serve [-a HOST:PORT]\n\n"
+              "Build the site, create the edit token once (WORK/edit_token), then serve it with kbserve:\n"
+              "static pages + search + in-place edit + ✏️ capture, rebuild on every save.\n"
+              "A browser on this machine gets the token by itself; other devices open the link\n"
+              "`mksite --edit-token` prints once. Delete the token file to turn editing off.\n"
+              "Live-reload preview without the edit API: `mksite --watch`.")
+        return 0
+    mk = str(BIN / "mksite")
+    if subprocess.call([mk]) not in (0, 1):      # 1 = built, but a link is broken: still serve
+        return 2
+    subprocess.call([mk, "--edit-token"])
+    run(["mksite", "--static", *args])
+
+
 def cmd_st(args):
     if args and args[0] in ("-h", "--help"):
         print("usage: kbkit st\n\nShort status: config file · site built? · server up on the configured url?")
@@ -209,11 +227,12 @@ def cmd_test(args):
         return 1
     node = _node_ok() if any(p.suffix == ".mjs" for p in files) else False
     env = {k: v for k, v in os.environ.items() if not k.startswith("KBKIT_")}
-    bad = 0
+    bad = skipped = 0
     for p in files:
         if p.suffix == ".mjs":
             if not node:
                 print(f"⚠️ {p.name} skipped (node or jsdom missing)")
+                skipped += 1
                 continue
             cmd = [shutil.which("node"), str(p)]
         else:
@@ -228,7 +247,8 @@ def cmd_test(args):
         else:
             bad += 1
             print(f"❌ {p.name} (rc {rc}) {tail[0][:100]}")
-    print(f"\n{'❌ ' + str(bad) + ' failed' if bad else '✔️ all pass'}")
+    note = f" · ⚠️ {skipped} skipped: `npm i --no-save jsdom` in the repo, or set NODE_PATH" if skipped else ""
+    print(f"\n{'❌ ' + str(bad) + ' failed' if bad else '✔️ all pass'}{note}")
     return 1 if bad else 0
 
 
@@ -245,7 +265,7 @@ def main(a):
         print(f"kbkit: unknown verb '{v}'\n", file=sys.stderr)
         usage(sys.stderr)
         return 2
-    own = {"init": cmd_init, "config": cmd_config, "st": cmd_st, "test": cmd_test}
+    own = {"init": cmd_init, "config": cmd_config, "st": cmd_st, "test": cmd_test, "serve": cmd_serve}
     if v in own:
         sys.path.insert(0, str(BIN))
         return own[v](rest)

@@ -32,7 +32,7 @@ Needs Python 3.11+. The first build creates its own virtualenv with MkDocs Mater
 ```sh
 git clone <this repo> kbkit && cd kbkit
 bin/kbkit init ~/notes                          # kbkit.toml + a starter tree (never overwrites)
-KBKIT_CONFIG=~/notes/kbkit.toml bin/kbkit serve # build + serve on http://localhost:8020
+KBKIT_CONFIG=~/notes/kbkit.toml bin/kbkit serve # build + serve with editing on http://localhost:8020
 ```
 
 Try it on the bundled demo first: `KBKIT_CONFIG=demo/kbkit.toml bin/kbkit serve`.
@@ -80,6 +80,13 @@ templates/  starter todo · notes · ref · adr · index pages
 demo/       an invented PARA tree that uses every feature
 tests/      hermetic tests (fake trees in tmp dirs) · JS tests run under jsdom
 ```
+
+`bin/kbkit test` runs everything. The JS tests need jsdom (`npm i --no-save jsdom` in the
+repo); without it they are skipped and the summary says so.
+
+`kbkit serve` creates an edit token once (`<work>/edit_token`). A browser on the same machine
+picks it up by itself; for a phone, set `host = "0.0.0.0"` and open the link
+`bin/mksite --edit-token` prints. Delete the token file to turn editing off.
 
 ## License
 
