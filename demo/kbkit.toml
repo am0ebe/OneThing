@@ -1,0 +1,27 @@
+# kbkit demo — an invented notes tree that uses every feature.
+# Try:  KBKIT_CONFIG=demo/kbkit.toml bin/kbkit config
+#       KBKIT_CONFIG=demo/kbkit.toml bin/kbkit next
+root  = "."
+work  = "~/.cache/kbkit-demo"
+title = "kbkit demo"
+author = "Demo Author"
+
+host = "127.0.0.1"
+port = 8020
+
+owner  = "🙋"
+others = ["🤖", "👤"]
+
+projects_dir = "pr"
+archive_dir  = "pr/.old"
+private_areas = []           # e.g. ["health"] -> counts only on generated pages
+
+[areas]
+home   = { emoji = "🏠", label = "home · admin" }
+health = { emoji = "🏋️", label = "body · movement" }
+learn  = { emoji = "🎓", label = "learning · reading" }
+
+[projects]
+garden = { emoji = "🌱", label = "balcony garden" }
+blog   = { emoji = "✍️", label = "personal blog" }
+bike   = { emoji = "🚲", label = "bike rebuild", parked = true }

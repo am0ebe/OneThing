@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""bltool — backlog hygiene: put the best `## 🔵` item on top, so "take the top item" is always right.
+
+Why: the top backlog item is the one you start next, so the top must be the best one.
+What: reads tags only, never guesses a size (an untagged item is "untagged", not "low"):
+  size  `🤏` < 30 min · `🟡` about one session · `🛑` more than one session (split it)
+  value `🔓N` (unblocks N items) + `⭐` (+3) + `📈` (+2) · score = (value + 1) / size (no size = 🟡)
+  pin   `‼️` in the lead = the owner's order: top, never reordered
+  lanes: pinned -> agent items ranked -> owner asks (pile ranks those) -> blocked -> untagged -> ~~struck~~
+  files: given paths, else todo_*.md under the current directory · -A = the whole tree
+         (private areas: no item text)
+
+  bltool sort                dry run: proposed `## 🔵` order (was -> now) for the todos under the current directory
+  bltool sort -a, --apply    rewrite the `## 🔵` order (blocks move whole · stable · idempotent) · loose text in 🔵 = refused
+                             · only todos under the current directory
+  bltool next                one bundle per file, at most one session: top doable item + same-context items or quick batch
+  bltool dups                cross-file duplicate pairs (word overlap >= 0.5, >= 4 words) · default = whole tree · -s = + same file
+  bltool lint                per file: untagged · split (🛑 · >= 5 subs · > 300 chars) · loose text · unsorted · rc 1 = findings
+
+Examples:
+  bltool sort home/todo_home.md      dry, 1 file (root-relative, cwd-relative or absolute)
+  bltool sort --apply                sort the todo(s) under the current directory
+  bltool next                        a bundle to start with (1 per todo under the current directory)
+  bltool lint -A -v                  lint the whole tree, with item lines
+  bltool dups -A                     duplicates across the tree
+"""
+import argparse
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kitconf  # noqa: E402
+import tags  # noqa: E402
+import todo_md as T  # noqa: E402  (the one todo parser)
+
+VERSION = "0.1"
+GO = kitconf.ROOT                                   # markdown root (kbpages sets bltool.GO before calling)
+PRIV = set(tags.PRIVATE_AREAS)                      # private areas: counts only
+SKIP = {".git", ".old", "log", "res", "node_modules", "wt", "__pycache__"}
+SIZE = {"🤏": 1, "🟡": 3, "🛑": 8}                     # effort units · 1 session = 3
+SESH = 3
+OWNER = tags.OWNER
+AGENT = tags.OTHERS[0] if tags.OTHERS else "🤖"
+PEOPLE = tuple(tags.OTHERS[1:])
+BLOCK = re.compile("|".join([r"waits? on", r"waiting (?:on|for)", r"gated", r"blocked", r"other team", r"after the owner"]
+                            + [re.escape(m) for m in PEOPLE]))
+CTX = re.compile(r"\[[^\]]*\]\(([^)#]+)|\b(D-\d{3})\b|`([\w./-]+)`")
+WORD = re.compile(r"[a-zA-Z][a-zA-Z0-9_+-]{2,}")
+STOP = set("the and for with from via after into only this that not are was own all other".split())
+DUP, DUP_MIN = 0.5, 4
+SPLIT_C, SPLIT_S = 300, 5
+LANES = ["📌 pinned (owner's order, never moved)", f"{AGENT} doable, ranked (value / size)",
+         f"{OWNER} asks (pile ranks by ⏱)", "🚧 blocked (waits on a person or another team)",
+         "❔ untagged (no size, no value)", "~~ struck"]
+
+
+# ---------- parse ----------
+def item(t, subs, pos, line):
+    """item text (after `- `) + raw sub-lines -> dict of tags + lane + score"""
+    lead = T.lead(t)
+    gate = re.search(r"🔓\s*(\d+)", t)
+    size = next((s for s in SIZE if s in lead), None)
+    who = ("owner" if OWNER in lead or re.search(r"❓|💬", lead) else "agent" if AGENT in lead
+           else "person" if any(m in lead for m in PEOPLE) else "?")
+    val = (int(gate.group(1)) if gate else 0) + (3 if "⭐" in t else 0) + (2 if "📈" in t else 0)
+    x = dict(t=t, pos=pos, line=line, lead=lead, who=who, size=size, val=val, subs=len(subs),
+             pin="‼️" in lead, struck=t.startswith("~~"), blocked=bool(BLOCK.search(t)),
+             ctx=ctx_key(t), w=words(t))
+    x["lane"] = lane(x)
+    x["score"] = (val + 1) / SIZE.get(size, SESH)
+    return x
+
+
+def lane(x):
+    if x["struck"]:
+        return 5
+    if x["pin"]:
+        return 0
+    if x["blocked"]:
+        return 3
+    if x["who"] == "owner":
+        return 2
+    if x["size"] is None and x["val"] == 0:
+        return 4
+    return 1
+
+
+def ctx_key(t):
+    for m in CTX.finditer(t):
+        k = next(g for g in m.groups() if g)
+        if k.endswith((".md", ".py", ".sh", ".js")) or k.startswith("D-") or "/" in k:
+            return k.rstrip("/").split("/")[-1]
+    return None
+
+
+def words(t):
+    return {w.lower() for w in WORD.findall(re.sub(r"\(.*?\)|`", " ", t))} - STOP
+
+
+def key(x):
+    return x["lane"], 0 if x["lane"] == 0 else -x["score"], x["pos"]
+
+
+class Bl:
+    """one todo file's `## 🔵`: items · loose lines · proposed order"""
+
+    def __init__(self, path):
+        self.path = path
+        self.text = path.read_text(errors="ignore")
+        self.L = self.text.splitlines()
+        self.sec = T.find(self.L, "🔵")
+        self.items, self.loose, self.spans = [], [], []
+        if not self.sec:
+            return
+        a, b = self.sec
+        self.spans = T.spans(self.L, a, b)
+        for pos, (i, j) in enumerate(self.spans):
+            self.items.append(item(self.L[i][2:], self.L[i + 1:j], pos + 1, i + 1))
+        if self.spans:
+            inside = {k for i, j in self.spans for k in range(i, j)}
+            self.loose = [k + 1 for k in range(self.spans[0][0], self.spans[-1][1])
+                          if k not in inside and self.L[k].strip()]
+
+    def order(self):
+        return sorted(self.items, key=key)
+
+    def sorted_lines(self):
+        """-> new file lines with the 🔵 blocks in proposed order · blank lines between items dropped"""
+        first, last = self.spans[0][0], self.spans[-1][1]
+        blk = {k + 1: self.L[i:j] for k, (i, j) in enumerate(self.spans)}
+        body = [ln for x in self.order() for ln in blk[x["pos"]]]
+        return self.L[:first] + body + self.L[last:]
+
+    def unsorted(self):
+        return [x["pos"] for x in self.order()] != [x["pos"] for x in self.items]
+
+
+# ---------- files ----------
+def rel(p):
+    try:
+        return str(p.resolve().relative_to(GO))
+    except ValueError:
+        return str(p)
+
+
+def priv(p):
+    """items in private areas are hidden, unless you run inside that area"""
+    r = rel(p)
+    if r.split("/")[0] not in PRIV:
+        return False
+    try:
+        Path.cwd().resolve().relative_to(GO / r.split("/")[0])
+        return False
+    except ValueError:
+        return True
+
+
+def under_cwd(p):
+    """--apply guard: rewrite only todos under the current directory, and only inside the root"""
+    cwd = Path.cwd().resolve()
+    try:
+        cwd.relative_to(GO)
+        p.resolve().relative_to(cwd)
+    except ValueError:
+        return False
+    return True
+
+
+def under(p, root):
+    try:
+        Path(p).resolve().relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def todo_files(root):
+    """todo_*.md under root (skips dot-dirs, archive and the SKIP dirs), sorted"""
+    root = Path(root).resolve()
+    out = []
+    for r, ds, fs in os.walk(root):
+        ds[:] = sorted(d for d in ds if d not in SKIP and not d.startswith("."))
+        out += [Path(r) / n for n in sorted(fs) if n.startswith("todo_") and n.endswith(".md")]
+    return sorted(out)
+
+
+def resolve(paths, all_):
+    if paths:
+        out = []
+        for s in paths:
+            p = Path(s)
+            cand = [p] if p.is_absolute() else [Path.cwd() / p, GO / p]
+            hit = next((c for c in cand if c.is_file()), None)
+            if not hit:
+                sys.exit(f"no file: {s}")
+            out.append(hit.resolve())
+        return out
+    return todo_files(GO if all_ else Path.cwd())
+
+
+def show(x, p, n=80):
+    return "🔒 item" if priv(p) else x["t"][:n]
+
+
+# ---------- commands ----------
+def cmd_sort(files, a):
+    rc = 0
+    for p in files:
+        bl = Bl(p)
+        if not bl.items:
+            continue
+        print(f"# {rel(p)} · 🔵 {len(bl.items)} items" + ("" if a.apply else " · dry"))
+        cur = None
+        for k, x in enumerate(bl.order(), 1):
+            if x["lane"] != cur:
+                cur = x["lane"]
+                print(f"  {LANES[cur]}")
+            mv = "=" if x["pos"] == k else ("up" if x["pos"] > k else "down")
+            print(f"  {x['pos']:>3} -> {k:>3} {mv} {x['size'] or '·'} v{x['val']} · {show(x, p)}")
+        if a.apply:
+            if not under_cwd(p):
+                print("  refused: --apply only on todos under the current directory")
+                rc = 1
+            elif bl.loose:
+                print(f"  refused: loose text in 🔵 at L{', L'.join(map(str, bl.loose))} -> make it an item or move it out")
+                rc = 1
+            elif not bl.unsorted():
+                print("  ✔️ already sorted")
+            else:
+                if p.read_text(errors="ignore") != bl.text:
+                    print("  file changed while sorting -> re-run")
+                    rc = 1
+                    continue
+                new = "\n".join(bl.sorted_lines()) + ("\n" if bl.text.endswith("\n") else "")
+                tmp = p.with_name(f".{p.name}.bltool")
+                tmp.write_text(new)
+                os.replace(tmp, p)
+                print("  ✔️ written")
+        print()
+    return rc
+
+
+def cmd_next(files, a):
+    for p in files:
+        bl = Bl(p)
+        ok = [x for x in bl.order() if x["lane"] in (0, 1, 4) and x["who"] != "owner" and not x["blocked"]]
+        if not ok:
+            continue
+        seed = ok[0]
+        bag, used = [seed], SIZE.get(seed["size"], SESH)
+        same = [x for x in ok[1:] if seed["ctx"] and x["ctx"] == seed["ctx"]]          # same context first, then quick fill
+        quick = [x for x in ok[1:] if seed["size"] == "🤏" and x["size"] == "🤏" and x not in same]
+        for x in same + quick:
+            u = SIZE.get(x["size"], SESH)
+            if used + u <= SESH:
+                bag.append(x)
+                used += u
+        why = " + ".join(w for w, on in ((f"same context `{seed['ctx']}`", any(x in same for x in bag)),
+                                         ("🤏 quick batch", any(x in quick for x in bag))) if on) or "top item"
+        print(f"# {rel(p)} · next bundle ({why} · {used}/{SESH} units)")
+        for x in bag:
+            warn = "  ❔ untagged -> tag it" if x["lane"] == 4 else ""
+            print(f"  {rel(p)}:{x['line']} {x['size'] or '·'} · {show(x, p, 100)}{warn}")
+        print()
+    return 0
+
+
+def cmd_dups(files, a):
+    its = [(p, x) for p in files for x in Bl(p).items if not x["struck"] and len(x["w"]) >= DUP_MIN]
+    n = 0
+    for k in range(len(its)):
+        p, x = its[k]
+        for q, y in its[k + 1:]:
+            if p == q and not a.same:
+                continue
+            both = x["w"] & y["w"]
+            r = len(both) / min(len(x["w"]), len(y["w"]))
+            if r >= DUP and len(both) >= DUP_MIN:
+                n += 1
+                hide = priv(p) or priv(q)
+                print(f"- {rel(p)}:{x['line']} <> {rel(q)}:{y['line']} · {r:.2f}"
+                      + ("" if hide else f" · {' '.join(sorted(both)[:6])}"))
+    print(f"{n} dup pair(s) · {len(files)} files · {len(its)} items")
+    return 1 if n else 0
+
+
+def lint_rows(files):
+    """-> [{path, items, untagged, split, loose, unsorted, blocked, bl, un, sp}] · 1 per todo with 🔵 items · counts = data
+    for the board's hygiene card (kbpages) and for cmd_lint's print"""
+    out = []
+    for p in files:
+        bl = Bl(p)
+        if not bl.items:
+            continue
+        live = [x for x in bl.items if not x["struck"]]
+        un = [x for x in live if x["lane"] == 4]
+        sp = [x for x in live if x["size"] == "🛑" or x["subs"] >= SPLIT_S or len(x["t"]) > SPLIT_C]
+        bk = [x for x in live if x["lane"] == 3]
+        out.append(dict(path=rel(p), items=len(live), untagged=len(un), split=len(sp), loose=len(bl.loose),
+                        unsorted=int(bl.unsorted()), blocked=len(bk), bl=bl, un=un, sp=sp, p=p))
+    return out
+
+
+def flags(r):
+    f = [f"❔ {r['untagged']}" if r["untagged"] else "", f"✂️ {r['split']}" if r["split"] else "",
+         f"🧱 {r['loose']}" if r["loose"] else "", "↕ unsorted" if r["unsorted"] else "", f"🚧 {r['blocked']}" if r["blocked"] else ""]
+    return " · ".join(x for x in f if x)
+
+
+def cmd_lint(files, a):
+    tot = dict(items=0, untagged=0, split=0, loose=0, unsorted=0, blocked=0)
+    for r in lint_rows(files):
+        for k in tot:
+            tot[k] += r[k]
+        print(f"{r['path']} · {r['items']} 🔵 · " + (flags(r) or "✔️ clean"))
+        if a.verbose:
+            p = r["p"]
+            for x in r["un"]:
+                print(f"    ❔ L{x['line']} · {show(x, p, 70)}")
+            for x in r["sp"]:
+                print(f"    ✂️ L{x['line']} · {len(x['t'])}c · {x['subs']} subs · {show(x, p, 60)}")
+            for k in r["bl"].loose:
+                print(f"    🧱 L{k} · loose text in 🔵 (blocks sort --apply)")
+    print(f"= {tot['items']} 🔵 · ❔ {tot['untagged']} untagged · ✂️ {tot['split']} split · 🧱 {tot['loose']} loose · "
+          f"↕ {tot['unsorted']} unsorted files · 🚧 {tot['blocked']} blocked")
+    return 1 if tot["untagged"] or tot["split"] or tot["loose"] or tot["unsorted"] else 0
+
+
+def main(argv=None):
+    global GO
+    ap = argparse.ArgumentParser(prog="bltool", description=__doc__.split("\n")[0],
+                                 epilog=__doc__.split("\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("-V", "--version", action="version", version=f"bltool {VERSION}")
+    sub = ap.add_subparsers(dest="cmd")
+    for name, h in (("sort", "proposed 🔵 order (dry) · --apply writes"), ("next", "top bundle, at most one session"),
+                    ("dups", "cross-file duplicate pairs"), ("lint", "untagged · split · loose · unsorted counts")):
+        s = sub.add_parser(name, help=h)
+        s.add_argument("paths", nargs="*", help="todo files (default: todo_*.md under the current directory · dups: whole tree)")
+        s.add_argument("-A", "--all", action="store_true", help="whole tree (private areas: no item text)")
+        s.add_argument("-r", "--root", help="markdown root (default: kbkit.toml root)")
+        if name == "sort":
+            s.add_argument("-a", "--apply", action="store_true", help="rewrite the 🔵 order in place")
+        if name == "dups":
+            s.add_argument("-s", "--same", action="store_true", help="+ same-file pairs")
+        if name == "lint":
+            s.add_argument("-v", "--verbose", action="store_true", help="+ 1 line per finding")
+    a = ap.parse_args(argv)
+    if not a.cmd:
+        print(__doc__.split("\n")[0] + f"\nbltool {VERSION} · commands: sort · next · dups · lint · -h for more")
+        return 0
+    if a.root:
+        GO = Path(a.root).resolve()
+    files = resolve(a.paths, a.all or (a.cmd == "dups" and not a.paths))
+    if not files:
+        print("no todo_*.md here (cd into an area or project folder, give paths, or use -A)")
+        return 0
+    return {"sort": cmd_sort, "next": cmd_next, "dups": cmd_dups, "lint": cmd_lint}[a.cmd](files, a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

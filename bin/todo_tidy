@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""todo_tidy — review-column pass: fully ticked 👀 items move to `## ✔️` · cap warning · stray done items
+
+Why: built is not done. An item in `## 👀` carries check boxes `- [ ] <who> <recipe>`.
+     When every box is ticked the item is done, and nobody should have to move it by hand.
+What:
+  todo_tidy                dry run: what moves to ✔️ (all boxes [x], plus stray items: a top-level item
+                           with a leading ✔️/✅ in any other section) + `⚠️ 👀 N > 5` per file · whole tree
+  todo_tidy -a, --apply    move them (with an `@MMDD` stamp, boxes kept as evidence) · prints 1 line per move
+  todo_tidy -c, --here     only todo files under the current directory (combine with --apply)
+  todo_tidy -q, --quiet    counts per file only, no item text
+Private areas print counts only, never item text.
+e.g.  todo_tidy  ·  todo_tidy --here --apply  ·  todo_tidy -q
+"""
+import datetime as dt
+import os
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import kitconf  # noqa: E402
+import tags  # noqa: E402
+import todo_md  # noqa: E402  (the one todo parser)
+
+GO = kitconf.ROOT
+PRIV = set(tags.PRIVATE_AREAS)
+CAP = tags.EVAL_CAP
+LEAD = todo_md.LEAD               # leading moji run
+SKIP = {".git", ".old", "log", "res", "node_modules"}
+
+
+def todo_files(here=False):
+    root = pathlib.Path.cwd() if here else GO
+    for r, ds, fs in os.walk(root):
+        ds[:] = sorted(d for d in ds if d not in SKIP and not d.startswith("."))
+        for n in sorted(fs):
+            if n.startswith("todo_") and n.endswith(".md"):
+                yield pathlib.Path(r) / n
+
+
+def priv(f):
+    try:
+        return f.relative_to(GO).parts[0] in PRIV
+    except ValueError:
+        return False
+
+
+sections = todo_md.sections    # -> [(moji or None, header idx or -1, end idx excl)]
+items = todo_md.spans          # (lines, a, b) -> [(i, j)] = item + its indented subs
+sec = todo_md.find             # (lines, moji) -> (header idx, end idx) or None
+
+
+def ticked(block):
+    """item block (raw lines) -> (all boxes ticked and at least one, n boxes) · rule = todo_md.ticked."""
+    return todo_md.ticked(block[1:])
+
+
+def put_done(lines, blocks, today):
+    """insert blocks right under `## ✔️` (created before `## 💭`, or at the end, if missing)."""
+    d = sec(lines, "✔")
+    if not d:
+        ide = sec(lines, "💭")
+        at = ide[0] if ide else len(lines)
+        lines[at:at] = ["## ✔️", ""] if at == len(lines) else ["## ✔️", "", ""]
+        d = (at, at + 1)
+    stamped = []
+    for b in blocks:
+        first = re.sub(r"^- (?:👀\s*)?", f"- @{today:%m%d} ", b[0], count=1)
+        stamped += [first] + b[1:]
+    lines[d[0] + 1:d[0] + 1] = stamped
+    return lines
+
+
+def tidy(f, apply, today):
+    lines = f.read_text().split("\n")
+    ev = sec(lines, "👀")
+    if not ev:
+        return [], 0
+    its = items(lines, *ev)
+    done = [(i, j) for i, j in its if ticked(lines[i:j])[0]]
+    msgs = [lines[i][:90] for i, _ in done]
+    if apply and done:
+        blocks = [lines[i:j] for i, j in done]
+        for i, j in reversed(done):
+            del lines[i:j]
+        f.write_text("\n".join(put_done(lines, blocks, today)))
+    return msgs, len(its) - len(done)
+
+
+DONE_LEAD = re.compile(r"[✔✅]")
+
+
+def stray(f, apply, today):
+    """top-level items with a leading ✔️/✅ (= done) outside `## ✔️` -> `## ✔️` · -> [first lines].
+    Lead only (moji before the first word): `D-019 ✔️` inside the text = a decision's status, not the item's."""
+    lines = f.read_text().split("\n")
+    hits = []
+    for moji, s, e in sections(lines):
+        if not moji or moji.startswith("✔"):
+            continue
+        for i, j in items(lines, s, e):
+            if DONE_LEAD.search(LEAD.match(lines[i][2:]).group(0)):
+                hits.append((i, j))
+    msgs = [lines[i][:90] for i, _ in hits]
+    if apply and hits:
+        blocks = []
+        for i, j in hits:
+            b = lines[i:j]
+            b[0] = "- " + re.sub(r"^\s*(?:✔️|✔|✅)\s*", "", b[0][2:], count=1)   # ✔️ inside ## ✔️ is noise
+            blocks.append(b)
+        for i, j in sorted(hits, reverse=True):
+            del lines[i:j]
+        f.write_text("\n".join(put_done(lines, blocks, today)))
+    return msgs
+
+
+def main():
+    a = sys.argv[1:]
+    if "-h" in a or "--help" in a:
+        print(__doc__.strip())
+        return
+    if "-V" in a or "--version" in a:
+        print("todo_tidy 0.1")
+        return
+    apply, today = bool({"-a", "--apply"} & set(a)), dt.date.today()
+    fs = list(todo_files(bool({"-c", "--here"} & set(a))))
+    tot, ntot, nfiles, quiet = 0, 0, 0, bool({"-q", "--quiet"} & set(a))
+    for f in fs:
+        msgs, left = tidy(f, apply, today)
+        sm = stray(f, apply, today)
+        rel = f.relative_to(GO) if GO in f.parents else f
+        if quiet and (msgs or sm):
+            print(f"✔️ {rel} · 👀 {len(msgs)} · stray ✔️ {len(sm)}")
+        for m in [] if quiet else msgs:
+            print(f"✔️ {rel} · " + ("🔒" if priv(f) else m))
+        for m in [] if quiet else sm:
+            print(f"✔️ {rel} · stray · " + ("🔒" if priv(f) else m))
+        if left > CAP:
+            print(f"⚠️ 👀 {left} > {CAP} · {rel} -> batch the reviews (one item per build or session) or close some")
+        tot += len(msgs)
+        ntot += len(sm)
+        nfiles += bool(sm)
+    print(f"{'✔️ moved' if apply else 'dry ·'} {tot} fully-ticked 👀 + {ntot} stray ✔️ items ({nfiles} files) -> ## ✔️"
+          + ("" if apply or not (tot or ntot) else " · `--apply`"))
+
+
+if __name__ == "__main__":
+    main()

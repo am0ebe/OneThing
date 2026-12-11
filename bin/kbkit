@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""kbkit — one front door for every kbkit tool: `kbkit <verb> [args]` runs the matching bin, nothing moves.
+
+Why: one name to remember instead of ten, and one help page that groups them by job.
+What: `kbkit` or `kbkit -h` = the verbs · `kbkit <verb> -h` = that tool's own help · `kbkit st` = a short status card.
+Examples:
+  kbkit init my-notes            # start a new tree: kbkit.toml + templates, never overwrites a file
+  kbkit config                   # where every setting comes from
+  kbkit build                    # markdown tree -> html site
+  kbkit serve                    # build, then serve it live (edit API only with a token file)
+  kbkit next                     # the ranked "what to do next" list
+  kbkit test                     # run every test, one line each
+"""
+import os
+import shutil
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+VERSION = "0.1"
+BIN = Path(__file__).resolve().parent
+REPO = BIN.parent
+
+# verb -> (group, argv prefix (relative = BIN), what) · order = help order
+VERBS = [
+    ("init", "start", None, "new tree in a folder: kbkit.toml + one folder per area and project (never overwrites)"),
+    ("config", "start", None, "print the settings in use and where each came from"),
+    ("build", "site", ["mksite"], "markdown tree -> html site (mksite)"),
+    ("serve", "site", ["mksite", "--serve"], "build, then serve live (mksite --serve)"),
+    ("link", "site", ["kblink"], "md file [heading] -> site url"),
+    ("needs", "todos", ["needs"], "inbox: what waits on you (accept / question / device test / plan)"),
+    ("next", "todos", ["pile"], "top 10 ranked: what to do next (pile)"),
+    ("tidy", "todos", ["todo_tidy"], "fully ticked 👀 items -> ## ✔️"),
+    ("bl", "todos", ["bltool"], "backlog hygiene: sort · next · dups · lint"),
+    ("dash", "dash", ["mkdeck"], "write the overview page (mkdeck)"),
+    ("links", "check", ["chklinks.py"], "audit md links · --fix repairs the unambiguous ones"),
+    ("test", "check", None, "run every test under tests/, one line each"),
+    ("st", "check", None, "short status: config · site built? · server up?"),
+]
+GROUPS = {"start": "start", "site": "site", "todos": "todos", "dash": "dashboard", "check": "check"}
+
+
+def usage(out=sys.stdout):
+    print(__doc__.split("\nWhy:")[0].strip(), file=out)
+    print("\nusage: kbkit <verb> [args]   ·   -h, --help this   ·   -V, --version\n", file=out)
+    grp = None
+    for v, g, _, what in VERBS:
+        if g != grp:
+            print(f"  {GROUPS[g]}", file=out)
+            grp = g
+        print(f"    {v:7} {what}", file=out)
+    print("\n`kbkit <verb> -h` shows that tool's own help.", file=out)
+    print("Examples:" + __doc__.split("Examples:")[1].rstrip(), file=out)
+
+
+def run(argv):
+    """exec a kbkit bin (relative = BIN) · never returns"""
+    p = BIN / argv[0]
+    exe = str(p) if p.exists() else (shutil.which(argv[0]) or argv[0])
+    os.execvp(exe, [exe, *argv[1:]])
+
+
+# ── init ────────────────────────────────────────────────────────────────────
+def _fill(text, **kw):
+    for k, v in kw.items():
+        text = text.replace("{{" + k + "}}", v)
+    return text
+
+
+def _write_new(path, text, report):
+    """write only when the file does not exist · tally created / kept."""
+    if path.exists():
+        report["kept"].append(path)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    report["new"].append(path)
+
+
+def cmd_init(args):
+    if args and args[0] in ("-h", "--help"):
+        print("usage: kbkit init [DIR]\n\nCreate a starter tree in DIR (default: current directory):\n"
+              "  kbkit.toml            copied from kbkit.toml.example (kept if it exists)\n"
+              "  index.md · scrap.md   home page and inbox\n"
+              "  <area>/               todo_<area>.md + notes_<area>.md for every [areas] entry\n"
+              "  pr/<name>/            todo, notes, ref.md and adr.md for every [projects] entry\n"
+              "Existing files are never overwritten. Edit kbkit.toml first if you want other areas.")
+        return 0
+    import tomllib
+    target = Path(args[0] if args else ".").expanduser().resolve()
+    tpl = REPO / "templates"
+    if not tpl.is_dir():
+        print(f"kbkit init: templates not found at {tpl}", file=sys.stderr)
+        return 1
+    target.mkdir(parents=True, exist_ok=True)
+    rep = {"new": [], "kept": []}
+    cfg_file = target / "kbkit.toml"
+    example = REPO / "kbkit.toml.example"
+    if example.is_file():
+        _write_new(cfg_file, example.read_text(), rep)
+    cfg = tomllib.loads(cfg_file.read_text()) if cfg_file.is_file() else {}
+    areas, projects = cfg.get("areas", {}), cfg.get("projects", {})
+    pdir = str(cfg.get("projects_dir", "pr")).strip("/")
+
+    def read(name):
+        return (tpl / name).read_text()
+
+    def line(code, v, rel):
+        v = {"emoji": v} if isinstance(v, str) else v
+        return f"- {v.get('emoji', '')} [{code}]({rel}) · {v.get('label', '')}".replace("  ", " ")
+
+    for code, v in areas.items():
+        v = {"emoji": v} if isinstance(v, str) else v
+        label = v.get("label") or code
+        kw = dict(code=code, label=label, kind="area")
+        _write_new(target / code / f"todo_{code}.md", _fill(read("todo.md"), **kw), rep)
+        _write_new(target / code / f"notes_{code}.md", _fill(read("notes.md"), **kw), rep)
+    for name, v in projects.items():
+        v = {"emoji": v} if isinstance(v, str) else v
+        kw = dict(code=name, label=v.get("label") or name, kind="project")
+        d = target / pdir / name
+        _write_new(d / f"todo_{name}.md", _fill(read("todo.md"), **kw), rep)
+        _write_new(d / f"notes_{name}.md", _fill(read("notes.md"), **kw), rep)
+        _write_new(d / "ref.md", _fill(read("ref.md"), **kw), rep)
+        _write_new(d / "adr.md", _fill(read("adr.md"), **kw), rep)
+    a_lines = "\n".join(line(c, v, f"{c}/notes_{c}.md") for c, v in areas.items()) or "- (add areas in kbkit.toml)"
+    p_lines = "\n".join(line(n, v, f"{pdir}/{n}/ref.md") for n, v in projects.items()) or "- (add projects in kbkit.toml)"
+    _write_new(target / "index.md", _fill(read("index.md"), title=cfg.get("title", "My notes"),
+                                          areas=a_lines, projects=p_lines), rep)
+    _write_new(target / "scrap.md", "# scrap\n\nRaw inbox. Dump anything here, file it into the right folder later.\n", rep)
+    for p in rep["new"]:
+        print(f"  + {p.relative_to(target)}")
+    for p in rep["kept"]:
+        print(f"  = {p.relative_to(target)} (exists, kept)")
+    print(f"\n{len(rep['new'])} created · {len(rep['kept'])} kept in {target}")
+    print("\nNext steps:\n"
+          f"  1. cd {target}  and edit kbkit.toml (title, areas, projects, work dir)\n"
+          "  2. kbkit config          check the settings\n"
+          "  3. kbkit next            see the ranked list (fill the todo files first)\n"
+          "  4. kbkit build           build the site, then: kbkit serve\n"
+          "  Format rules: docs/md-spec.md in the kbkit repo.")
+    return 0
+
+
+# ── config · st ─────────────────────────────────────────────────────────────
+def cmd_config(args):
+    if args and args[0] in ("-h", "--help"):
+        print("usage: kbkit config\n\nPrint the settings in use (kbkit.toml + env overrides) and where each came from.")
+        return 0
+    import kitconf
+    print(kitconf.describe())
+    return 0
+
+
+def cmd_st(args):
+    if args and args[0] in ("-h", "--help"):
+        print("usage: kbkit st\n\nShort status: config file · site built? · server up on the configured url?")
+        return 0
+    import kitconf
+    rows = [f"config  {kitconf.CONFIG_FILE or '(none found, defaults)'}",
+            f"root    {kitconf.ROOT}" + ("" if kitconf.ROOT.is_dir() else "  ❌ missing")]
+    idx = kitconf.SITE / "index.html"
+    rows.append(f"site    {'built ' + _ago(idx) if idx.is_file() else 'not built -> kbkit build'}")
+    try:
+        with urllib.request.urlopen(kitconf.URL + "/api/ping", timeout=2) as r:
+            up = r.status == 200
+    except Exception:                            # noqa: BLE001 — any failure = "down"
+        up = False
+    rows.append(f"server  {'up at ' + kitconf.URL if up else 'down -> kbkit serve'}")
+    print("\n".join(rows))
+    return 0
+
+
+def _ago(p):
+    import time
+    s = int(time.time() - p.stat().st_mtime)
+    return (f"{s // 86400} d ago" if s >= 86400 else f"{s // 3600} h ago" if s >= 3600
+            else f"{s // 60} min ago" if s >= 60 else "just now")
+
+
+# ── test runner ─────────────────────────────────────────────────────────────
+def _node_ok():
+    """node + jsdom present? (the .mjs tests need both)"""
+    node = shutil.which("node")
+    if not node:
+        return False
+    try:
+        r = subprocess.run([node, "--input-type=module", "-e", "await import('jsdom')"],
+                           cwd=REPO / "tests", capture_output=True, timeout=30)
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def cmd_test(args):
+    if args and args[0] in ("-h", "--help"):
+        print("usage: kbkit test [NAME ...]\n\nRun tests/test_*.py (python) and tests/test_*.mjs (node + jsdom), one line each.\n"
+              "NAME = substring filter (kbkit test pile). rc 1 if any test fails.\n"
+              "Node tests are skipped (a warning, not a failure) when node or jsdom is missing.")
+        return 0
+    tdir = REPO / "tests"
+    files = sorted(p for p in tdir.glob("test_*") if p.suffix in (".py", ".mjs"))
+    if args:
+        files = [p for p in files if any(a in p.name for a in args)]
+    if not files:
+        print("no tests found")
+        return 1
+    node = _node_ok() if any(p.suffix == ".mjs" for p in files) else False
+    env = {k: v for k, v in os.environ.items() if not k.startswith("KBKIT_")}
+    bad = 0
+    for p in files:
+        if p.suffix == ".mjs":
+            if not node:
+                print(f"⚠️ {p.name} skipped (node or jsdom missing)")
+                continue
+            cmd = [shutil.which("node"), str(p)]
+        else:
+            cmd = [sys.executable, str(p)]
+        try:
+            r = subprocess.run(cmd, cwd=tdir, env=env, capture_output=True, text=True, timeout=900)
+            rc, tail = r.returncode, (r.stdout + r.stderr).strip().splitlines()[-1:] or [""]
+        except subprocess.TimeoutExpired:
+            rc, tail = 1, ["timeout"]
+        if rc == 0:
+            print(f"✔️ {p.name}")
+        else:
+            bad += 1
+            print(f"❌ {p.name} (rc {rc}) {tail[0][:100]}")
+    print(f"\n{'❌ ' + str(bad) + ' failed' if bad else '✔️ all pass'}")
+    return 1 if bad else 0
+
+
+def main(a):
+    if not a or a[0] in ("-h", "--help"):
+        usage()
+        return 0
+    if a[0] in ("-V", "--version"):
+        print(f"kbkit {VERSION}")
+        return 0
+    v, rest = a[0], a[1:]
+    hit = next((x for x in VERBS if x[0] == v), None)
+    if not hit:
+        print(f"kbkit: unknown verb '{v}'\n", file=sys.stderr)
+        usage(sys.stderr)
+        return 2
+    own = {"init": cmd_init, "config": cmd_config, "st": cmd_st, "test": cmd_test}
+    if v in own:
+        sys.path.insert(0, str(BIN))
+        return own[v](rest)
+    run([*hit[2], *rest])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

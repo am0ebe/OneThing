@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""kbkit front door tests — run: python3 tests/test_kbkit.py
+help + version · bare run = help · unknown verb · config prints · init (creates, never overwrites) ·
+verbs forward to the bin's own help · the test runner lists files, one line each · demo tree sanity."""
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+KIT = REPO / "bin" / "kbkit"
+fails = 0
+
+
+def ck(name, ok):
+    global fails
+    print(("✔️ " if ok else "❌ ") + name)
+    fails += not ok
+
+
+def run(*a, cwd=None, env=None):
+    e = {k: v for k, v in os.environ.items() if not k.startswith("KBKIT_")}
+    e.update(env or {})
+    return subprocess.run([sys.executable, str(KIT), *a], capture_output=True, text=True, cwd=cwd, env=e)
+
+
+r = run()
+ck("bare run = help, rc 0", r.returncode == 0 and "usage: kbkit <verb>" in r.stdout)
+r = run("-h")
+ck("-h lists the verbs", all(v in r.stdout for v in ("init", "config", "build", "serve", "needs", "next", "tidy", "bl", "dash",
+                                                    "link", "links", "test", "st")))
+ck("dropped verbs are gone", not any(f"\n    {v} " in r.stdout for v in ("week", "cal", "stats", "rag", "hyg")))
+r = run("-V")
+ck("-V prints the version", r.stdout.startswith("kbkit "))
+r = run("nope")
+ck("unknown verb -> rc 2 + help on stderr", r.returncode == 2 and "unknown verb" in r.stderr)
+r = run("next", "-h")
+ck("`kbkit next -h` = the pile help", r.returncode == 0 and "How to use" in r.stdout and "-p, --project" in r.stdout)
+r = run("bl", "-h")
+ck("`kbkit bl -h` = the bltool help", r.returncode == 0 and "backlog hygiene" in r.stdout)
+r = run("tidy", "-h")
+ck("`kbkit tidy -h` = the todo_tidy help", r.returncode == 0 and "todo_tidy" in r.stdout)
+
+with tempfile.TemporaryDirectory() as tmp:
+    t = Path(tmp)
+    r = run("config", env={"KBKIT_ROOT": str(t / "r"), "KBKIT_WORK": str(t / "w"), "KBKIT_CONFIG": str(t / "none.toml")})
+    ck("config prints root + work + owner", r.returncode == 0 and str(t / "r") in r.stdout and str(t / "w") in r.stdout
+       and "owner" in r.stdout)
+    r = run("config", env={"KBKIT_CONFIG": str(REPO / "demo" / "kbkit.toml")})
+    ck("config on the demo: areas + projects listed", "home" in r.stdout and "garden" in r.stdout and "🙋" in r.stdout)
+
+    dst = t / "notes"
+    r = run("init", str(dst))
+    ck("init: rc 0, config + index + one todo per area and project",
+       r.returncode == 0 and (dst / "kbkit.toml").is_file() and (dst / "index.md").is_file()
+       and (dst / "home" / "todo_home.md").is_file() and (dst / "pr" / "garden" / "adr.md").is_file()
+       and "Next steps" in r.stdout)
+    ck("init: placeholders are filled", "{{" not in (dst / "home" / "todo_home.md").read_text()
+       and "{{" not in (dst / "index.md").read_text())
+    mine = dst / "home" / "todo_home.md"
+    mine.write_text("# my own todo\n")
+    r = run("init", str(dst))
+    ck("init again: never overwrites an existing file", mine.read_text() == "# my own todo\n" and "0 created" in r.stdout)
+    r = run("next", cwd=dst)
+    ck("init'd tree works with the tools (next, rc 0)", r.returncode == 0 and r.stdout.startswith("🗂️ pile"))
+    r = run("st", cwd=dst, env={"KBKIT_WORK": str(t / "w2"), "KBKIT_PORT": "59123"})
+    ck("st: config + site + server lines", r.returncode == 0 and "site " in r.stdout and "server" in r.stdout
+       and "not built" in r.stdout and "down" in r.stdout)
+
+r = run("test", "-h")
+ck("test -h explains the runner", r.returncode == 0 and "one line each" in r.stdout)
+r = run("test", "test_todo_md")
+ck("test runner: one line per file, rc 0 on green", r.returncode == 0 and "✔️ test_todo_md.py" in r.stdout
+   and "all pass" in r.stdout)
+r = run("test", "no_such_test_name")
+ck("test runner: no match -> rc 1", r.returncode == 1)
+
+demo = REPO / "demo"
+ck("demo tree: config + every area folder + archive", (demo / "kbkit.toml").is_file()
+   and all((demo / a / f"todo_{a}.md").is_file() for a in ("home", "health", "learn"))
+   and all((demo / "pr" / p / f"todo_{p}.md").is_file() for p in ("garden", "blog", "bike"))
+   and (demo / "pr" / ".old" / "old-project").is_dir())
+r = run("next", env={"KBKIT_CONFIG": str(demo / "kbkit.toml")})
+ck("demo: pile ranks a 🔥 group", r.returncode == 0 and "🗂️ pile" in r.stdout)
+r = run("bl", "lint", "-A", env={"KBKIT_CONFIG": str(demo / "kbkit.toml")})
+ck("demo: bltool lint runs on every todo", "home/todo_home.md" in r.stdout and "pr/garden/todo_garden.md" in r.stdout)
+ck("demo: archived project is skipped", "old-project" not in r.stdout)
+
+print(f"\n{'❌ ' + str(fails) + ' fail' if fails else '✔️ all pass'}")
+sys.exit(1 if fails else 0)
