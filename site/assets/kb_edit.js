@@ -1,5 +1,5 @@
 /* kb_edit.js — edit the md behind the page, right in the tree (✎ / `e`), and capture a
-   line to scrap.md (✏️ / `<`). Needs kbserve + the edit token;
+   line to inbox.md (✏️ / `<`). Needs kbserve + the edit token;
    kb.js only offers these when /api/ping says edit is on.
 
    The md stays the source of truth: a save writes <file>.md (atomic), any other
@@ -282,7 +282,7 @@
     })();
   }
 
-  /* ── capture: 1 line -> scrap.md / scrap2.md (the inbox files) ─────
+  /* ── capture: 1 line -> inbox.md (KB.SCRAPS = the inbox shortlist) ─────
      chip = where it lands (remembered) · ↗ = open that file */
   var SCRAPS = KB.SCRAPS;
   var cap, cta;

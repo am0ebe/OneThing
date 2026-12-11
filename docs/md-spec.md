@@ -28,7 +28,7 @@ The layout follows **PARA** (Projects, Areas, Resources, Archive). Nothing break
 | **P**roject | `pr/<name>/` | yes | `pr/garden/`, `pr/blog/` |
 | **R**esource | any sub-folder or page inside an area | no | `learn/spanish.md` |
 | **A**rchive | `pr/.old/<name>/` (cold, off the site) or `parked = true` in the config (shown on one tab) | | `pr/.old/old-project/` |
-| inbox | `scrap.md` at the root | | raw notes, filed later |
+| inbox | `inbox.md` at the root | | raw notes, filed later · the ✏️ capture box appends here |
 
 Areas and projects are declared in `kbkit.toml` (`[areas]`, `[projects]`). The folder name is the code. The order in the config is the tab order. `projects_dir` (default `pr`) and `archive_dir` (default `pr/.old`) are configurable.
 
@@ -78,7 +78,7 @@ Areas and projects are declared in `kbkit.toml` (`[areas]`, `[projects]`). The f
 - **Title = outcome**, not topic. "Tap turns the page" beats "Gestures changed".
 - **Status is written out:** `Proposed` · `Accepted (who @MMDD)` · `Superseded by D-NNN`. Never delete a decision: supersede it.
 - Do not use ` · ` inside the title or the status. The tools split the heading on it.
-- **Mark open decisions with `💬` and `Proposed`** so you can find them with a search. The tools do not list them: the `needs` inbox reads todo files only, so add a `💬` todo item for a decision that waits on someone.
+- **Mark open decisions with `💬` and `Proposed`** : the `needs` inbox and the map list every open decision in any `adr.md` as a `💬` question. Two forms are read: the heading `### D-NNN · title · 💬 Proposed` (or `💬 Open`) and the bullet `- **D-NNN** 💬 · title`.
 - Link to a decision as `adr.md#d-002`. The site gives every decision heading (and the bullet form `- **D-028** ...`) a stable id from its number, which survives title and status changes.
 - Fields: Y is required, the rest only when they help a reader who comes back cold. Template: `templates/adr.md`.
 

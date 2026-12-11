@@ -82,7 +82,7 @@ def cmd_init(args):
     if args and args[0] in ("-h", "--help"):
         print("usage: kbkit init [DIR]\n\nCreate a starter tree in DIR (default: current directory):\n"
               "  kbkit.toml            copied from kbkit.toml.example (kept if it exists)\n"
-              "  index.md · scrap.md   home page and inbox\n"
+              "  index.md · inbox.md   home page and inbox\n"
               "  <area>/               todo_<area>.md + notes_<area>.md for every [areas] entry\n"
               "  pr/<name>/            todo, notes, ref.md and adr.md for every [projects] entry\n"
               "Existing files are never overwritten. Edit kbkit.toml first if you want other areas.")
@@ -128,7 +128,7 @@ def cmd_init(args):
     p_lines = "\n".join(line(n, v, f"{pdir}/{n}/ref.md") for n, v in projects.items()) or "- (add projects in kbkit.toml)"
     _write_new(target / "index.md", _fill(read("index.md"), title=cfg.get("title", "My notes"),
                                           areas=a_lines, projects=p_lines), rep)
-    _write_new(target / "scrap.md", "# scrap\n\nRaw inbox. Dump anything here, file it into the right folder later.\n", rep)
+    _write_new(target / "inbox.md", "# inbox\n\nRaw inbox. Dump anything here, file it into the right folder later.\n", rep)
     for p in rep["new"]:
         print(f"  + {p.relative_to(target)}")
     for p in rep["kept"]:
@@ -186,7 +186,8 @@ def _node_ok():
     if not node:
         return False
     try:
-        r = subprocess.run([node, "--input-type=module", "-e", "await import('jsdom')"],
+        # require.resolve honours NODE_PATH, like the tests' createRequire (an ESM import() would not)
+        r = subprocess.run([node, "-e", "require.resolve('jsdom')"],
                            cwd=REPO / "tests", capture_output=True, timeout=30)
         return r.returncode == 0
     except (OSError, subprocess.TimeoutExpired):

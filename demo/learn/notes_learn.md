@@ -17,4 +17,4 @@ Languages and reading. An **area**: learning never finishes, but the exam and th
 
 ## Inbox for this area
 
-- ojalá + subjunctive: find three example sentences (also in [scrap.md](../scrap.md))
+- ojalá + subjunctive: find three example sentences (also in [inbox.md](../inbox.md))

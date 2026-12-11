@@ -20,7 +20,7 @@ Writing notes for the personal blog. Entry page: [ref.md](ref.md).
 
 ```mermaid
 flowchart LR
-    A[idea in scrap.md] --> B[outline]
+    A[idea in inbox.md] --> B[outline]
     B --> C[draft]
     C --> D[review box in the 👀 column]
     D --> E[publish]

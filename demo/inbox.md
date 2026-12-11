@@ -1,4 +1,4 @@
-# scrap
+# inbox
 
 Raw inbox. Dump anything here, then file it into the right folder once a week.
 
