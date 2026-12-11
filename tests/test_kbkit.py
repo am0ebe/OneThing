@@ -87,5 +87,20 @@ r = run("bl", "lint", "-A", env={"KBKIT_CONFIG": str(demo / "kbkit.toml")})
 ck("demo: bltool lint runs on every todo", "home/todo_home.md" in r.stdout and "pr/garden/todo_garden.md" in r.stdout)
 ck("demo: archived project is skipped", "old-project" not in r.stdout)
 
+# tui: the browse conf is generated from kbkit.toml (the TUI itself = browsefiles submodule, tested in its own repo)
+r = subprocess.run([sys.executable, "-c",
+                    "import sys, importlib.machinery as m; sys.path.insert(0, sys.argv[1]);"
+                    "k = m.SourceFileLoader('kbkit', sys.argv[2]).load_module(); import kitconf;"
+                    "print(k.browse_conf(kitconf))", str(REPO / "bin"), str(KIT)],
+                   capture_output=True, text=True,
+                   env={**{k: v for k, v in os.environ.items() if not k.startswith("KBKIT_")},
+                        "KBKIT_CONFIG": str(demo / "kbkit.toml")})
+bc = r.stdout
+ck("tui conf: [all] lists every todo with a zoom target", r.returncode == 0 and "[all]" in bc
+   and f"{demo / 'home' / 'todo_home.md'} > home" in bc and f"{demo / 'pr' / 'blog' / 'todo_blog.md'} > blog" in bc)
+ck("tui conf: one section per area/project, ^all = zoom out", "[garden]\n^all\n" in bc and bc.count("^all") == 6)
+r = run("tui", "-h")
+ck("tui -h names the submodule", r.returncode == 0 and "git submodule update --init" in r.stdout)
+
 print(f"\n{'❌ ' + str(fails) + ' fail' if fails else '✔️ all pass'}")
 sys.exit(1 if fails else 0)

@@ -1,0 +1,3 @@
+[submodule "tui/browsefiles"]
+	path = tui/browsefiles
+	url = https://github.com/am0ebe/browsefiles.git
