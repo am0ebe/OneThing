@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Tests for mksite - the markdown tree -> HTML site builder.
+
+Two layers, both on a throwaway fixture tree + a tmp kbkit.toml (nothing outside tmp is touched):
+  * hermetic - stage / nav / home / config logic and the mkdocs hook functions (the privacy
+               guard is tested here: a symlink out of the tree must never be copied)
+  * build    - a real `mksite` run (needs the mkdocs venv): point KBKIT_TEST_VENV at an existing
+               venv that has mkdocs-material; without it these checks are skipped with a notice
+               (nothing is downloaded by the tests)
+
+Run:  python3 tests/test_mksite.py
+Exit: 0 all pass - 1 failure.
+"""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+BIN = REPO / "bin"
+
+TMP = Path(tempfile.mkdtemp(prefix="mksite_test_")).resolve()
+SRC = TMP / "notes"
+WORK = TMP / "work"
+CFG = TMP / "kbkit.toml"
+CFG.write_text(f'''root = "{SRC}"
+work = "{WORK}"
+title = "Test Notes"
+author = "Tester"
+owner = "🙋"
+others = ["🤖", "👤"]
+projects_dir = "pr"
+archive_dir = "archive"
+private_areas = ["health"]
+html_publish = ["pr/*/wf"]
+
+[areas]
+home   = {{ emoji = "🏠", label = "home admin" }}
+health = {{ emoji = "🏋️", label = "body" }}
+learn  = {{ emoji = "🎓", label = "learning" }}
+
+[projects]
+garden = {{ emoji = "🌱", label = "balcony garden" }}
+blog   = {{ emoji = "✍️", label = "personal blog" }}
+bike   = {{ emoji = "🚲", label = "bike rebuild", parked = true }}
+''')
+os.environ["KBKIT_CONFIG"] = str(CFG)
+for k in ("KBKIT_ROOT", "KBKIT_WORK", "KBKIT_URL", "KBKIT_HOST", "KBKIT_PORT"):
+    os.environ.pop(k, None)
+TEST_VENV = os.environ.get("KBKIT_TEST_VENV", "")
+if TEST_VENV and (Path(TEST_VENV) / "bin" / "mkdocs").exists():
+    os.environ["KBKIT_VENV"] = TEST_VENV
+else:
+    os.environ.pop("KBKIT_VENV", None)
+
+_loader = SourceFileLoader("mksite", str(BIN / "mksite"))
+_spec = importlib.util.spec_from_loader("mksite", _loader)
+mksite = importlib.util.module_from_spec(_spec)
+_loader.exec_module(mksite)
+
+_hl = SourceFileLoader("kb_md", str(REPO / "site" / "hooks" / "kb_md.py"))
+_hs = importlib.util.spec_from_loader("kb_md", _hl)
+hook = importlib.util.module_from_spec(_hs)
+_hl.exec_module(hook)
+
+_passed = _failed = _skipped = 0
+def check(cond, msg):
+    global _passed, _failed
+    if cond:
+        _passed += 1
+        print(f"  \033[32m✔\033[0m {msg}")
+    else:
+        _failed += 1
+        print(f"  \033[31m✗ FAIL\033[0m {msg}")
+
+def skip(msg):
+    global _skipped
+    _skipped += 1
+    print(f"  \033[33m- SKIP\033[0m {msg}")
+
+def w(rel, text="", base=None):
+    p = (base or SRC) / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+    return p
+
+
+def make_fixture():
+    w("home/todo_home.md", "# home\n\n## ⏳\n- 🙋 fix the shelf\n")
+    w("home/notes_home.md", "# home notes\n[deep](sub/deep.md)\n")
+    w("home/sub/deep.md", "# deep\n[up](../notes_home.md)\n")
+    w("health/todo_health.md", "# health\n\n## 🔵\n- 🙋 secret symptom\n")
+    w("learn/README.md", "# learn\n")
+    w("pr/garden/todo_garden.md", "# garden\n\n## ⏳\n- 🤖 water the tomatoes\n")
+    w("pr/garden/notes.md", "# garden notes\n")
+    w("pr/blog/ref.md", "# blog\n")
+    w("pr/bike/notes.md", "# bike\n")
+    w("pr/alpha/notes.md", "# alpha (unlisted project)\n")
+    w("pr/zeta/notes.md", "# zeta (unlisted project)\n")
+    w("pr/loose.md", "# loose file in the projects dir\n")
+    w("archive/oldproj/notes.md", "# old\n")
+    w("recipes/pasta.md", "# pasta\n")
+    w("atlas/maps.md", "# maps\n")
+    w("img.png", "")                                              # empty file is enough
+    (SRC / "img.png").write_bytes(b"\x89PNG\r\n")
+    (SRC / "doc.pdf").write_bytes(b"%PDF-1.4")
+    w("a.md", "# a\n[b](sub/b.md)\n")
+    w("sub/b.md", "# b\n")
+    w("a.sync-conflict-20260102-101010-ABCDEFG.md", "# stale dup\n")
+    w("venv/lib.md", "venv junk\n")
+    w(".git/config", "[core]\n")
+    w(".old/cold.md", "# cold\n")
+    secret = TMP / "SECRET_outside.md"                            # the danger: a symlink out of the tree
+    secret.write_text("# outside content must never be published\n")
+    os.symlink(secret, SRC / "leak.md")
+    os.symlink(SRC / "a.md", SRC / "dup.md")                      # in-tree alias
+    os.symlink("../a.md", SRC / "sub" / "AGENTS.md")              # relative alias
+    os.symlink("../.old/cold.md", SRC / "sub" / "cold.md")        # target in a pruned dir -> no alias
+    os.symlink("nope.md", SRC / "dead.md")                        # dangling
+    w("pr/garden/wf/a.html", "<p>mock</p>")                       # html_publish = pr/*/wf
+    w("pr/garden/wf/rig.js", "1")
+    w("pr/garden/wf/deep/b.html", "<p>deep</p>")
+    w("pr/blog/proto/page.html", "<p>private page</p>")
+    w("v6.md", "# v6\n\nhost http://localhost|[::1] x\n")         # bare-url guard
+    ig = SRC / "pr" / "ig"                                         # git-ignored out/ dir
+    (ig / "out" / "sub").mkdir(parents=True); (ig / "kid").mkdir()
+    subprocess.run(["git", "init", "-q", str(ig)], check=True)
+    subprocess.run(["git", "init", "-q", str(ig / "kid")], check=True)   # ignored dir that is its own repo -> kept
+    (ig / ".gitignore").write_text("out/\nkid/\n")
+    (ig / "notes.md").write_text("# ig\n")
+    (ig / "out" / "x.md").write_text("# test output\n"); (ig / "out" / "sub" / "y.md").write_text("# deeper\n")
+    (ig / "out" / "p.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (ig / "kid" / "k.md").write_text("# own repo\n")
+
+
+# -- hermetic: pure functions ---------------------------------------------------
+def test_pure():
+    print("\n[pure functions]")
+    check(mksite._is_external("https://x.com"), "http is external")
+    check(mksite._is_external("mailto:a@b.c"), "mailto is external")
+    check(not mksite._is_external("../foo.html"), "relative is not external")
+    check(not mksite._is_external("#anchor"), "anchor is not external")
+    check(mksite._LOCAL_HOST.match("http://localhost:6333/x"), "localhost filtered")
+    check(mksite._LOCAL_HOST.match("http://127.0.0.1:8000"), "127.0.0.1 filtered")
+    check(mksite._LOCAL_HOST.match("http://10.1.2.3/admin"), "LAN IP filtered")
+    check(not mksite._LOCAL_HOST.match("https://example.com"), "real host not filtered")
+    check(mksite.should_prune(".git") and mksite.should_prune("venv")
+          and mksite.should_prune("__pycache__"), "junk dirs pruned")
+    check(not mksite.should_prune("home") and not mksite.should_prune("notes.md"),
+          "content dirs/files not pruned")
+    ls = mksite.TAGS.LANDING_SPEC
+    check("AGENTS.md" in ls and ls.index("AGENTS.md") < ls.index("todo_{code}.md"), "tags LANDING_SPEC lists AGENTS.md")
+    check(mksite.is_conflict("a.sync-conflict-20260102-101010-ABC.md")
+          and mksite.is_conflict("a (Bob's conflicted copy 2026-01-02).md") and not mksite.is_conflict("a.md"),
+          "conflict-copy names recognised")
+    check(mksite.conflict_original("x/a.sync-conflict-20260102-101010-ABCDEFG.md") == "x/a.md"
+          and mksite.conflict_original("x/a (Bob's conflicted copy 2026-01-02).md") == "x/a.md",
+          "conflict copy -> its original file")
+    g = mksite._glob_re("pr/*/wf")
+    check(g.match("pr/garden/wf") and not g.match("pr/garden/wf/deep") and not g.match("pr/a/b/wf"), "glob: * stays in one path part")
+    check(mksite._glob_re("pr/**/wf").match("pr/a/b/wf"), "glob: ** crosses parts")
+
+    # bare-url guard: magiclink href -> mkdocs urlsplit -> "Invalid IPv6 URL" = whole build dead
+    bad = "host != http://localhost|127.0.0.1|[::1] · x"
+    g, hits = mksite.url_guard(f"# t\n\n{bad}\n\nok http://[::1]:8080/a and https://x.com/[a]\n")
+    check(hits == [(3, "http://localhost|127.0.0.1|[::1]")] and "`http://localhost|127.0.0.1|[::1]`" in g
+          and "ok http://[::1]:8080/a and https://x.com/[a]" in g, f"url_guard: only the urlsplit-breaking bare url -> `code`, line named ({hits})")
+    src = f"`{bad}`\n```\n{bad}\n```\n~~~\nhttp://[::1\n~~~\n"
+    check(mksite.url_guard(src) == (src, []), "url_guard: code span + ``` + ~~~ fences untouched")
+    check(mksite.url_guard("plain [x](y.md) http://a.b/c\n") == ("plain [x](y.md) http://a.b/c\n", []), "url_guard: nothing bad -> same text")
+    lab = "[http://host:803...](http://host:8020/a.html#:~:text=x) · [https://example...](http://host:8020/b.html) [x]\n"
+    check(mksite.url_guard(lab) == (lab, []), "url_guard: url as a md link label -> untouched")
+    return g
+
+
+# -- hermetic: staging + PRIVACY guard -----------------------------------------
+def test_stage_privacy():
+    print("\n[staging + privacy guard]")
+    external, unpublished = mksite.stage()
+    out = mksite.STAGE
+    staged = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
+    aj = out.parent / mksite.ALIAS_JSON
+    check(aj.is_file() and json.loads(aj.read_text()) == {"dup.md": "a.md", "sub/AGENTS.md": "a.md"},
+          f"in-tree md symlinks -> aliases.json next to the stage (pruned, dangling, escaping -> none) {mksite.ALIASES}")
+    check("`http://localhost|[::1]`" in (out / "v6.md").read_text() and "`" not in (SRC / "v6.md").read_text()
+          and mksite.BAD_URLS == [("v6.md", 3, "http://localhost|[::1]")]
+          and (out / "v6.md").stat().st_mtime_ns == (SRC / "v6.md").stat().st_mtime_ns,
+          f"stage: bad bare url -> `code` in the STAGED copy only, source untouched, mtime kept, file:line named ({mksite.BAD_URLS})")
+    check("a.md" in staged and "sub/b.md" in staged, "md copied (incl nested)")
+    check("img.png" in staged, "image copied")
+    check("doc.pdf" not in staged, "pdf NOT copied (blob)")
+    check("pr/garden/wf/a.html" in staged and "pr/garden/wf/rig.js" in staged, "raw html + js in an html_publish dir copied")
+    check("pr/blog/proto/page.html" not in staged and "pr/garden/wf/deep/b.html" not in staged,
+          "raw html outside the opt-in globs NOT copied (full match, no sub-dirs)")
+    check("pr/ig/notes.md" in staged and "pr/ig/out/x.md" not in staged and "pr/ig/out/sub/y.md" not in staged
+          and "pr/ig/out/p.png" in staged and "pr/ig/kid/k.md" in staged,
+          "git-ignored dir: md NOT staged (deep too) · image still is · an ignored dir that is its own repo = kept")
+    check(not any("sync-conflict" in s for s in staged), "conflict copy skipped")
+    check(mksite.CONFLICTS == ["a.sync-conflict-20260102-101010-ABCDEFG.md"], "... but recorded for the warning")
+    check(not (out / "venv").exists() and not (out / ".git").exists() and not (out / ".old").exists(), "venv, .git, dot-dirs pruned")
+    check(not any(s.startswith("archive/") for s in staged), "archive dir pruned")
+    check("leak.md" not in staged, "🔒 escaping symlink NOT copied (no leak)")
+    leaked = any("must never be published" in (out / s).read_text(errors="replace") for s in staged if s.endswith(".md"))
+    check(not leaked, "🔒 outside content absent from the stage")
+    check(any("leak.md" == rel for rel, _ in external), "escaping symlink recorded in the external report")
+    src_set = mksite._src_md()
+    check("venv/lib.md" not in src_set and "archive/oldproj/notes.md" not in src_set and "sub/b.md" in src_set,
+          "watch set skips pruned dirs + archive")
+    try:
+        import kbserve as _ks
+        walked = set(_ks.walk_md(SRC))
+        check("pr/ig/notes.md" in walked and not any(x.startswith("pr/ig/out/") for x in walked),
+              "kbserve.walk_md (search / edit scope) skips git-ignored dirs too")
+        check(_ks.PRUNE_DIRS == mksite.PRUNE_DIRS, "kbserve.PRUNE_DIRS = mksite.PRUNE_DIRS (site / search / edit api share one fence)")
+    except Exception as e:                                           # noqa: BLE001
+        skip(f"kbserve not importable here ({type(e).__name__})")
+
+
+# -- hermetic: homepage + nav + assets + config ----------------------------------
+def test_home_nav_assets():
+    print("\n[home + nav + assets + config]")
+    mksite.stage()
+    (mksite.STAGE / "board.md").write_text("# board\n")             # a generated meta page
+    mksite.gen_homepage()
+    home = (mksite.STAGE / "index.md").read_text()
+    check("Test Notes" in home and 'id="kb-recent"' in home, "home carries the configured title + recent slot")
+    check('data-code="home"' in home and 'data-code="learn"' in home and "kb-tile-e" in home, "area tiles")
+    check('href="pr/garden/todo_garden.html"' in home, "project tile lands on its todo file")
+    check('data-code="bike"' in home and "kb-arch" in home, "parked project tile under the archive heading")
+    check("oldproj" in home and "archived" in home, "archive dir folders listed as a cold list")
+    check('class="kb-warn"' in home and 'href="a.html"' in home, "home shows the conflict banner, linking the original")
+    check("health" in home, "areas appear even when private (tile only)")
+    check("secret symptom" not in home, "no item text on the home page")
+
+    nav = mksite.gen_nav()
+    labels = [list(e)[0] for e in nav]
+    check(labels == ["📊", "🏠", "🏋️", "🎓", "🌱", "✍️", "alpha", "ig", "zeta", PARKED := "❄️", "atlas", "recipes", "sub"],
+          f"nav order: meta, areas, configured projects, unlisted projects, parked tab, extra folders alphabetically ({labels})")
+    parked = dict(nav[labels.index(PARKED)])[PARKED]
+    check(list(parked[0])[0].endswith("bike"), "parked tab holds the parked project as a section")
+    check("loose.md" not in json.dumps(nav), "loose file in the projects dir is not in the nav")
+    area = dict(nav[labels.index("🏠")])["🏠"]
+    check(list(area[0])[0] == "todo_home", "todo file first in an area (becomes the tab landing)")
+
+    mksite.gen_assets()
+    adir = mksite.STAGE / "assets"
+    conf = (adir / "kb_conf.js").read_text()
+    check(conf.startswith("window.KBKIT = ") and json.loads(conf[len("window.KBKIT = "):].rstrip(";\n")) ==
+          {"owner": "🙋", "others": ["🤖", "👤"], "url": "http://localhost:8020", "title": "Test Notes"},
+          f"kb_conf.js = window.KBKIT {{owner, others, url, title}} ({conf.strip()})")
+    check((adir / "kb.js").is_file() and (adir / "kb_index.js").is_file() and (adir / "kb_text.js").is_file()
+          and (mksite.STAGE / "theme" / "tokens.css").is_file(), "kb.js, kb_index.js, kb_text.js, theme copied/generated")
+    idx = (adir / "kb_index.js").read_text()
+    check("window.KB_IDX=" in idx and "home/todo_home.html" in idx and "window.KB_PARKED=" in idx, "search index + parked + meta keys")
+    check("kbserve" not in idx, "no server detail in the generated index")
+    check(json.loads(idx.split("window.KB_META=")[1].split(";\n")[0])["pages"] == ["board.html"], "meta pages listed")
+    codes = json.loads(idx.split("window.KB_CODES=")[1].split(";\n")[0])
+    check({"c": "garden", "k": "pr/garden", "e": "🌱", "u": "pr/garden/todo_garden.html", "l": "balcony garden"} in codes
+          and any(c["c"] == "mg" for c in codes), "jump codes per tab + mg for the meta pages")
+
+    mksite.render_config()
+    yml = mksite.MKDOCS_YML.read_text()
+    check('site_name: "Test Notes"' in yml and 'site_author: "Tester"' in yml, "mkdocs.yml: title + author from config")
+    check(f'docs_dir: "{mksite.STAGE}"' in yml and f'site_dir: "{mksite.SITE}"' in yml, "mkdocs.yml: docs_dir / site_dir -> stage / site")
+    js = yml.split("extra_javascript:")[1]
+    check(js.index("assets/kb_conf.js") < js.index("assets/kb_index.js") < js.index("assets/kb.js"),
+          "kb_conf.js listed before kb_index.js and kb.js")
+    check("kb_md.py" in yml and yml.count("\nnav:") == 1 and '- "🏠":' in yml, "hook wired + generated nav block")
+    check("~/" not in yml and str(SRC) not in yml, "no private text in the rendered config")
+
+
+# -- hermetic: the mkdocs hook ------------------------------------------------
+def test_hook():
+    print("\n[mkdocs hook]")
+    check(hook.loosen("text\n- a\n- b\n") == "text\n\n- a\n- b\n", "loosen: blank line inserted before a list")
+    check(hook.loosen("```\ntext\n- a\n```\n") == "```\ntext\n- a\n```\n", "loosen: fences untouched")
+    c = hook.callouts("> [!tip]+ Nice\n> body\n")
+    check(c.startswith('???+ tip "Nice"') and "    body" in c, "callout -> Material admonition")
+    al = {"dup.md": "a.md", "sub/AGENTS.md": "a.md"}
+    check(hook.alias_links("[x](dup.md#h) `[y](dup.md)`", "z.md", al) == "[x](a.md#h) `[y](dup.md)`", "alias link -> target, code spans untouched")
+    check(hook.alias_links("[x](../dup.md)", "sub/q.md", al) == "[x](../a.md)", "alias link keeps the page-relative path")
+    root = "/srv/tree/"
+    check(hook.alias_links("[x](/srv/tree/area/n.md)", "sub/q.md", {}, root) == "[x](../area/n.md)"
+          and hook.alias_links("[x](/etc/n.md)", "q.md", {}, root) == "[x](/etc/n.md)",
+          "absolute link into the tree -> page-relative · other absolute paths untouched")
+    check(hook.html_url("a/README.md") == "a/index.html" and hook.html_url("a/b.md") == "a/b.html", "html_url: README/index -> index.html")
+    check('location.replace("a.html"' in hook.stub_html("dup.md", "a.md"), "alias stub redirects to the target")
+    h = '<h2 id="adr-005-2026-01-20-title-proposed">ADR-005 t</h2><a href="#adr-005-2026-01-20-title-proposed">¶</a>'
+    out = hook.stable_records(h)
+    check('<h2 id="adr-005">' in out and 'href="#adr-005"' in out and 'id="adr-005-2026-01-20-title-proposed" class="kb-alias"' in out,
+          "decision heading -> stable id, old slug kept as alias")
+    check('<li id="adr-028">' in hook.stable_records("<li><strong>ADR-028</strong> x</li>"), "decision bullet gets an id")
+    p = '<pre class="mermaid"><code>graph TD\nA--&gt;B</code></pre><script src="../assets/javascripts/bundle.abc.js"></script>'
+    mo = hook.mermaid_tag(p, "a/b.html")
+    check(mo.index("vendor/mermaid") < mo.index("bundle.") and 'data-src="graph TD\nA--&gt;B"' in mo and "../assets/vendor/" in mo,
+          "mermaid page: vendored js before the bundle + source span kept")
+    check(hook.mermaid_tag("<p>x</p>", "a.html") == "<p>x</p>", "other pages untouched")
+
+
+# -- build: real mksite run ------------------------------------------------------
+def test_build():
+    print("\n[real build]")
+    if not os.environ.get("KBKIT_VENV"):
+        skip("no mkdocs venv: set KBKIT_TEST_VENV=<venv with mkdocs-material> to run the build checks")
+        return
+    w("home/broken.md", "# broken\n[gone](nope.md) and [ok](notes_home.md#nothere)\n")
+    env = {**os.environ, "NO_COLOR": "1"}
+    r = subprocess.run([sys.executable, str(BIN / "mksite")], capture_output=True, text=True, env=env)
+    out = r.stdout + r.stderr
+    site = mksite.SITE
+    check((site / "index.html").is_file(), f"site/index.html built (rc {r.returncode})")
+    check(r.returncode == 1, "broken md link -> exit 1 (build itself ok)")
+    rep = (mksite.WORK / "broken-links.md")
+    check(rep.is_file() and "home/broken.md:2" in rep.read_text() and "nope.md" in rep.read_text(),
+          "broken-links.md names file:line")
+    page = (site / "home" / "todo_home.html").read_text()
+    check(page.index("kb_conf.js") < page.index("kb_index.js") < page.index("kb.js"), "built page loads kb_conf.js before kb.js")
+    check((site / "assets" / "kb_conf.js").is_file(), "kb_conf.js shipped in the site")
+    check((site / "dup.html").is_file() and "a.html" in (site / "dup.html").read_text(), "alias url -> redirect stub")
+    check("secret symptom" not in (site / "index.html").read_text(), "home has no private text")
+    check(not any("outside content must never" in p.read_text(errors="replace") for p in site.rglob("*.html")),
+          "🔒 outside content absent from the built site")
+    check("❄️" in (site / "index.html").read_text(), "parked tab rendered")
+    (SRC / "home" / "broken.md").unlink()
+    r = subprocess.run([sys.executable, str(BIN / "mksite"), "--quiet", "--no-verify"], capture_output=True, text=True, env=env)
+    check(r.returncode == 0, f"--quiet --no-verify rebuild ok (rc {r.returncode})")
+    r = subprocess.run([sys.executable, str(BIN / "mksite"), "--edit-token"], capture_output=True, text=True, env=env)
+    tok = mksite.TOKEN
+    check(r.returncode == 0 and tok.is_file() and oct(tok.stat().st_mode & 0o777) == "0o600"
+          and "#kbtoken=" in r.stdout, "--edit-token creates a 0600 token + hand-over link")
+
+
+def main():
+    try:
+        make_fixture()
+        test_pure()
+        test_stage_privacy()
+        test_home_nav_assets()
+        test_hook()
+        test_build()
+    finally:
+        shutil.rmtree(TMP, ignore_errors=True)
+    print(f"\n{_passed} pass · {_failed} fail · {_skipped} skip")
+    return 1 if _failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

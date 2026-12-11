@@ -1,0 +1,110 @@
+# mkdocs.yml - canonical config for the kbkit site build.
+# mksite renders it to <work>/mkdocs.yml: site_name / site_author / docs_dir / site_dir are
+# filled from kbkit.toml and a generated `nav:` block + the hook are appended.
+#
+# WHY a stage dir: your tree may hold venvs, databases, binaries, and symlinks that point
+# outside it. mkdocs walks docs_dir following symlinks, so pointing it straight at the
+# tree is slow and a leak hazard. `mksite` copies ONLY *.md + images into the stage,
+# never following a symlink, so nothing outside the tree can reach the site.
+
+site_name: "kbkit"
+site_author: ""
+site_url: ""
+docs_dir: stage
+site_dir: site
+# false -> emits foo.html (not foo/index.html) so the tree is browsable by
+# double-click over file:// without a server, and avoids dir/file name collisions.
+use_directory_urls: false
+
+# home (index.md) is intentionally not in the nav (reached via the logo / `g` / search),
+# so do not warn about omitted files.
+validation:
+  nav:
+    omitted_files: ignore
+
+theme:
+  name: material
+  language: en
+  favicon: theme/tree.svg   # tab icon + header logo
+  logo: theme/tree.svg
+  palette:
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: light mode
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: dark mode
+  features:
+    # NB: navigation.instant + the built-in search both rely on fetch(), which
+    # browsers block over file:// - instant-nav silently no-ops and search hangs
+    # on "Initializing". So both are dropped and a custom fetch-free search +
+    # quick-nav palette ships in assets/kb.js (loaded below). Works by double-click.
+    - navigation.tracking     # url tracks anchor
+    - navigation.tabs         # top-level areas as tabs (sideways)
+    - navigation.tabs.sticky
+    - navigation.top          # back-to-top
+    - navigation.indexes      # section landing pages
+    - navigation.footer       # prev/next links (sideways)
+    - navigation.prune        # only the open nav branch per page: much smaller pages, faster build (undo = remove this line)
+    - toc.follow
+    - content.code.copy
+
+markdown_extensions:
+  - toc:
+      permalink: true
+      permalink_title: anchor
+      slugify: !!python/object/apply:pymdownx.slugs.slugify {kwds: {case: lower}}   # GitHub-style ids (`a / b` -> a--b) = the anchors the md is written with
+  - tables
+  - admonition
+  - footnotes
+  - def_list
+  - attr_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.superfences:   # ```mermaid -> <pre class="mermaid"> -> the hook loads the vendored mermaid.js (Material then skips its CDN) and renders
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.caret
+  - pymdownx.tilde
+  - pymdownx.keys
+  - pymdownx.magiclink   # bare https://... in notes -> real links
+  - nl2br                # one line in the editor = one line on the page (md default joins lines into one paragraph)
+
+extra:
+  generator: false        # no "Made with Material" strip under every page
+
+# No `plugins: [search]` - the built-in search cannot load its index over file://.
+# Custom search lives in assets/kb.js + the generated assets/kb_index.js instead.
+plugins: []
+
+# design system lives in theme/ (own folder, swap to re-skin) + the functional
+# file://-safe search/quick-nav layer in assets/. kb_index.js + kb_conf.js are generated each build.
+extra_css:
+  - theme/tokens.css     # THE design knob: colours/radius/spacing (day+night). edit/replace to re-skin
+  - theme/theme.css      # applies the tokens to Material's elements
+  - assets/kb.css        # search-palette + quick-nav styling (reads the same tokens)
+  - assets/kb_views.css  # view switch, cards, "+N more", viz grid
+  - assets/kb_map.css    # map page: lens chips, stage, hover card, panel
+extra_javascript:
+  - theme/daynight.js    # auto light/dark by local clock (header toggle overrides)
+  - assets/kb_conf.js    # window.KBKIT: owner moji, base url, title (generated; must precede kb.js)
+  - assets/kb_index.js
+  - assets/kb.js
+  - assets/kb_edit.js    # in-place edit + capture (only active under kbserve + token)
+  - assets/kb_views.js   # view pattern: switch, cards, "+N more"
+  - assets/kb_map.js     # map canvas: only wakes on a page with a .kb-map
+  - assets/kb_plot.js    # interactive charts: only wakes on a .kb-plot, loads vendor/plotly once
+  - assets/kb_mmd.js     # click a mermaid diagram -> fullscreen + pan/zoom
+
+# `nav:` is appended by mksite (render_config) - emoji area tabs, then projects, a parked
+# tab and any extra folders, generated from the staged tree + tags.py.

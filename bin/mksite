@@ -1,0 +1,1379 @@
+#!/usr/bin/env python3
+"""mksite — build your markdown tree into a browsable HTML site, then verify links.
+
+Why: markdown is hard to browse from a phone or another box. One static page per
+file (search, keys, optional in-browser edit), built with a staging firewall so
+only *.md + images ever reach the site.
+
+Settings come from kbkit.toml (see kitconf.py): the source tree (root), the
+work dir (stage, built site, venv, edit token), title, areas and projects.
+
+Pipeline:
+  1. stage   root -> <work>/stage (copy *.md, link/copy images, NEVER follow a
+             symlink; venv/.git/node_modules/dot-dirs/archive dir pruned)
+             staged copies only: a bare url that urlsplit rejects ([::1]) becomes
+             `code` + a warning with file:line (else mkdocs dies as a whole)
+  2. home    generate index.md (area + project cards + recently visited)
+  2b assets  file://-safe search index (kb_index.js), kb_conf.js, palette/quick-nav
+             (kb.js/kb.css); mkdocs.yml = canonical site/mkdocs.yml + generated nav
+  3. build   mkdocs build -> <work>/site (Material, file://-browsable tree)
+  4. verify  broken links reported to <work>/broken-links.md:
+               (a) md   - chklinks.py over the source tree        [always]
+               (b) html - internal <a>/<img> links + #anchors     [always]
+               (c) net  - external http(s) links still resolve    [--online]
+
+Usage:
+  mksite                 stage + build + verify md & html links
+  mksite --online        also check external URLs (cached in <work>/.linkcache.json)
+  mksite --online-limit N   cap online checks (default: all)
+  mksite --fix           also run `chklinks --fix` on the source md
+  mksite --serve         build, then `mkdocs serve` (live; watches the staged copy)
+  mksite --watch         serve + auto-restage on source edits
+  mksite --static        serve the built site via kbserve: static files + /api
+                         full-text grep + edit/capture (token) + rebuild on change
+  mksite --edit-token    create/print the edit token + a link that hands it over
+  mksite -a HOST:PORT    bind addr for serve/watch/static (default: kbkit.toml)
+  mksite --install       systemd --user units: kbkit-build timer + kbkit-serve service
+  mksite --uninstall     remove both
+  mksite --open          build, then open site/index.html in the browser
+  mksite --no-verify     just stage + build
+  mksite --quiet         less chatter
+
+Env: KBKIT_CONFIG (toml) - KBKIT_ROOT - KBKIT_WORK - KBKIT_VENV (use this venv
+instead of <work>/.venv; created from site/requirements.lock when missing).
+
+Exit: 0 ok - 1 broken md/html links - 2 build failed - 3 staging/privacy abort.
+Online failures are reported but do not fail the run (network is flaky) unless
+--online-strict.
+"""
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urldefrag
+
+BIN = Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN))
+import kitconf  # noqa: E402
+import tags as TAGS  # noqa: E402
+
+ROOT = kitconf.ROOT
+WORK = kitconf.WORK
+STAGE = kitconf.STAGE
+SITE = kitconf.SITE
+VENV = Path(os.environ["KBKIT_VENV"]).expanduser().resolve() if os.environ.get("KBKIT_VENV") else kitconf.VENV
+TOKEN = kitconf.TOKEN
+TITLE = kitconf.TITLE
+PD = kitconf.PROJECTS_DIR
+ARCHIVE = kitconf.ARCHIVE_DIR
+MKDOCS_YML = WORK / "mkdocs.yml"
+CACHE = WORK / ".linkcache.json"
+CHKLINKS = BIN / "chklinks.py"
+BROKEN_REPORT = "broken-links.md"
+ALIAS_JSON = "aliases.json"             # next to the stage dir (STAGE.parent), not inside it -> not a page
+
+KBSITE = BIN.parent / "site"            # canonical mkdocs.yml, hooks, assets, theme (shipped with the kit)
+KBASSETS = KBSITE / "assets"            # kb.js / kb.css ... copied into the build
+KBTHEME = KBSITE / "theme"              # design tokens + theme css (replace to re-skin)
+REQ = KBSITE / "requirements.lock"
+
+# mkdocs-material prints a "MkDocs 2.0" incompatibility banner on every build; we are
+# pinned to mkdocs<2, so silence it for every mkdocs invocation (build + serve).
+os.environ.setdefault("NO_MKDOCS_2_WARNING", "1")
+os.environ["KBKIT_ROOT"] = str(ROOT)    # the mkdocs hook reads it (abs-path links -> page-relative)
+
+try:                                    # one pruning rule for the site, search, and the edit api
+    from kbserve import repo_ignored, PRUNE_DIRS
+except Exception:                       # noqa: BLE001  kbserve optional here: fall back to the plain rule
+    PRUNE_DIRS = {"venv", ".venv", "env", "node_modules", "site-packages", "__pycache__"}
+
+    def repo_ignored(repo: str) -> set:
+        return set()
+
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".bmp", ".ico", ".avif"}
+RAW_SUFFIXES = {".html", ".js", ".css", ".json"}
+PARKED_LABEL = "❄️"                      # one tab for all parked projects (the sidebar is its sub-bar)
+META_LABEL = "📊"                        # first tab: generated overview pages
+NEW_MAX = 12
+NEW_SKIP = re.compile(r"(^|/)log/|\.ocr\.md$")   # logs + ocr twins are noise in the "new files" list
+
+# ── tiny color helper ───────────────────────────────────────────────────────
+_TTY = sys.stdout.isatty()
+def c(s, code):  return f"\033[{code}m{s}\033[0m" if _TTY else s
+def bold(s):     return c(s, "1")
+def green(s):    return c(s, "32")
+def red(s):      return c(s, "31")
+def yellow(s):   return c(s, "33")
+def dim(s):      return c(s, "2")
+
+def hdr(s):
+    print(f"\n{bold('▶ ' + s)}")
+
+QUIET = False
+def info(s):
+    if not QUIET:
+        print(s)
+
+
+def _emoji(code: str) -> str:
+    return TAGS.AREA_MAP.get(code) or TAGS.TAG_MAP.get(code, "")
+
+def _label(code: str) -> str:
+    return TAGS.NAV_LABELS.get(code, "")
+
+
+# ── 1. staging ────────────────────────────────────────────────────────────
+def should_prune(name: str) -> bool:
+    return name.startswith(".") or name in PRUNE_DIRS
+
+_CONFLICT = re.compile(r"\.sync-conflict-|conflicted copy")
+def is_conflict(name: str) -> bool:
+    """A file-sync conflict copy (`x.sync-conflict-<date>-<dev>.md`, `x (… conflicted copy …).md`):
+    a stale duplicate of x, not a page."""
+    return bool(_CONFLICT.search(name))
+
+CONFLICTS: list[str] = []   # root-relative conflict copies seen by the last stage() -> home banner
+ALIASES: dict[str, str] = {}   # in-tree md symlinks -> {alias rel: target rel}, never staged (no duplicate page)
+
+def conflict_original(rel: str) -> str:
+    """`a/x.sync-conflict-20260101-101010-ABC.md` -> `a/x.md` (the file to merge it into)."""
+    rel = re.sub(r"\.sync-conflict-[^.]*", "", rel)
+    return re.sub(r" \([^)]*conflicted copy[^)]*\)", "", rel)
+
+def _glob_re(pat: str) -> re.Pattern:
+    """glob -> regex: `*` stays inside one path part, `**` crosses parts, `?` is one char."""
+    out, i = "", 0
+    while i < len(pat):
+        if pat.startswith("**", i):
+            out += ".*"; i += 2
+        elif pat[i] == "*":
+            out += "[^/]*"; i += 1
+        elif pat[i] == "?":
+            out += "[^/]"; i += 1
+        else:
+            out += re.escape(pat[i]); i += 1
+    return re.compile(out + r"\Z")
+
+def _raw_ok(reldir: Path) -> bool:
+    """root-relative dir fully matches an html_publish glob -> its raw html/js/css/json is published."""
+    s = reldir.as_posix()
+    return any(_glob_re(p).match(s) for p in getattr(TAGS, "HTML_PUBLISH", []))
+
+def clone(src: Path, dst: Path) -> str:
+    """src -> dst: hardlink (same filesystem) else copy · returns which one.
+    dst is unlinked first: open(dst, "wb") on an existing hardlink would truncate the source."""
+    if os.path.lexists(dst):
+        os.unlink(dst)
+    try:
+        os.link(src, dst)
+        return "link"
+    except OSError:
+        pass
+    shutil.copy2(src, dst)
+    return "copy"
+
+CLONED: dict[str, int] = {"link": 0, "copy": 0}
+
+def _skip_dir(p: Path) -> bool:
+    """dirs never staged: dot-dirs and junk (by name) · the archive dir · the work dir if it sits inside root."""
+    return should_prune(p.name) or p == ROOT / ARCHIVE or p == WORK
+
+def stage() -> tuple[list, list]:
+    """Rebuild STAGE from ROOT. Returns (external_symlinks, unpublished_files).
+
+    Copies *.md, links images, skips every symlink (a link out of the tree is never
+    followed), prunes dot-dirs, junk dirs and the archive dir.
+    In-tree md symlinks -> ALIASES -> aliases.json (the hook rewrites links to them).
+    """
+    if STAGE.exists():
+        shutil.rmtree(STAGE)
+    STAGE.mkdir(parents=True)
+    CONFLICTS.clear()
+    ALIASES.clear()
+    BAD_URLS.clear()
+    CLONED.update(link=0, copy=0)
+
+    external_symlinks: list[tuple[str, str]] = []   # (rel, target) escaping the root
+    unpublished: list[str] = []                      # source files not staged
+    n_md = n_img = n_raw = 0
+
+    ign: set[str] = set()       # git-ignored dirs: md there is not staged (build output = noise), images still are
+    ign_md: set[str] = set()    # walked dirs inside one of them
+    for root, dirs, files in os.walk(ROOT, followlinks=False):
+        rootp = Path(root)
+        if ".git" in dirs or ".git" in files:
+            ign |= repo_ignored(root)
+        if os.path.dirname(root) in ign_md or (root in ign and not (rootp / ".git").exists()):
+            ign_md.add(root)
+        for d in list(dirs):                             # record + drop symlinked dirs
+            p = rootp / d
+            if p.is_symlink():
+                _record_symlink(p, external_symlinks)
+        relroot = rootp.relative_to(ROOT)
+        dirs[:] = [d for d in dirs if not _skip_dir(rootp / d) and not (rootp / d).is_symlink()]
+
+        for fn in files:
+            src = rootp / fn
+            rel = relroot / fn
+            if src.is_symlink():                 # skip ALL symlinks
+                _record_symlink(src, external_symlinks)
+                tgt = _alias_target(src)         # in-tree md symlink -> link alias, no duplicate page
+                if tgt:
+                    ALIASES[str(rel)] = tgt
+                continue
+            if is_conflict(fn):                  # conflict copy -> duplicate page + nav clutter
+                CONFLICTS.append(str(rel))       # ... but warned about (home banner + console)
+                continue
+            suf = src.suffix.lower()
+            dst = STAGE / rel
+            if suf == ".md":
+                if root in ign_md:               # build / test / log output = duplicate noise
+                    continue
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+                _url_guard(dst, rel)
+                n_md += 1
+            elif suf in IMAGE_SUFFIXES:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                CLONED[clone(src, dst)] += 1
+                n_img += 1
+            elif suf in RAW_SUFFIXES and _raw_ok(relroot):   # opt-in dirs (html_publish)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+                n_raw += 1
+            else:
+                unpublished.append(str(rel))     # blob/doc not copied to the tree
+
+    # hook (kb_md.py) reads it: links to an alias -> its target · alias url -> redirect stub
+    (STAGE.parent / ALIAS_JSON).write_text(json.dumps(ALIASES, indent=1, sort_keys=True), encoding="utf-8")
+    if CLONED["copy"]:
+        info(yellow(f"  ⚠️ {CLONED['copy']} images COPIED (no hardlink on this filesystem) -> disk writes each rebuild"))
+    info(f"  staged {green(str(n_md))} md + {green(str(n_img))} images" + (f" + {n_raw} raw (html/js)" if n_raw else "") + "  "
+         f"({dim(str(len(unpublished)) + ' files not published')})"
+         + (f" · {dim(str(len(ALIASES)) + ' md alias(es)')}" if ALIASES else ""))
+    for rel in sorted(CONFLICTS):
+        info(yellow(f"  ⚠️ conflict copy: {rel}  -> merge into {conflict_original(rel)}, then delete it"))
+    for rel, ln, u in BAD_URLS:
+        print(yellow(f"  ⚠️ {rel}:{ln} bare url `{u[:60]}` is not a valid url (urlsplit) -> shown as code · fix: wrap it in backticks"))
+    return external_symlinks, unpublished
+
+
+# ── bare-url guard ──────────────────────────────────────────────────────────
+# magiclink turns a bare `http://localhost|127.0.0.1|[::1]` into an <a href>, then mkdocs
+# urlsplit()s every href -> "ValueError: Invalid IPv6 URL" kills the WHOLE build.
+# Staged copy only (source untouched): such a token -> `code`, named file:line.
+BAD_URLS: list[tuple[str, int, str]] = []
+_BARE_URL = re.compile(r"(?<![\w`(<])(?:https?|ftp)://(?:(?!\]\()[^\s<>`\"'])+", re.I)   # stops at `](` = md link label
+
+def url_guard(text: str) -> tuple[str, list[tuple[int, str]]]:
+    """md text -> (text with urlsplit-breaking bare urls wrapped in backticks, [(line, url)]) · fences + code spans skipped."""
+    from urllib.parse import urlsplit
+    if "://" not in text or ("[" not in text and "]" not in text):
+        return text, []
+    out, bad, fence = [], [], None
+    for n, line in enumerate(text.split("\n"), 1):
+        m = re.match(r"\s*(`{3,}|~{3,})", line)
+        if m:
+            fence = None if fence and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) else (fence or m.group(1))
+            out.append(line); continue
+        if fence or "://" not in line:
+            out.append(line); continue
+        parts = line.split("`")                          # even = outside code spans
+        for i in range(0, len(parts), 2):
+            def fix(mm):
+                try:
+                    urlsplit(mm.group(0)); return mm.group(0)
+                except ValueError:
+                    bad.append((n, mm.group(0))); return "`" + mm.group(0) + "`"
+            parts[i] = _BARE_URL.sub(fix, parts[i])
+        out.append("`".join(parts))
+    return ("\n".join(out), bad) if bad else (text, [])
+
+def _url_guard(dst: Path, rel: Path):
+    try:
+        txt = dst.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return
+    new, bad = url_guard(txt)
+    if bad:
+        st = dst.stat()
+        dst.write_text(new, encoding="utf-8")
+        os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))   # keep copy2's mtime (page dates · new-file list)
+        BAD_URLS.extend((str(rel), n, u) for n, u in bad)
+
+def _alias_target(p: Path) -> str | None:
+    """md symlink whose target is a staged md inside the root -> the target's root-relative path.
+    Out-of-tree · pruned dir · dangling · non-md -> None (stays dropped)."""
+    if p.suffix.lower() != ".md":
+        return None
+    try:
+        tgt = p.resolve(strict=True)
+        rel = tgt.relative_to(ROOT)
+    except (OSError, ValueError):
+        return None
+    if (not tgt.is_file() or tgt.suffix.lower() != ".md" or is_conflict(tgt.name)
+            or any(should_prune(part) for part in rel.parts)
+            or (ROOT / ARCHIVE) in tgt.parents):
+        return None
+    return str(rel)
+
+def _record_symlink(p: Path, external: list):
+    try:
+        tgt = p.resolve()
+        escapes = ROOT not in tgt.parents and tgt != ROOT
+    except OSError:
+        escapes = True
+    if escapes:
+        external.append((str(p.relative_to(ROOT)), os.readlink(p)))
+
+
+# ── 2. generated pages (board · map · ...) ─────────────────────────────────
+# kbpages renders them from the staged todo files. Called defensively: a renderer that
+# is missing or fails is skipped with a note, never aborts the build.
+PAGE_RENDERERS = [("dash.md", "render_dash"), ("board.md", "render_board"), ("map.md", "render_map"),
+                  ("tok.md", "render_tok"), ("bins.md", "render_bins"), ("evals.md", "render_evals")]
+META_PAGES = [("📊 dash", "dash.md"), ("🗂️ board", "board.md"), ("🗺️ map", "map.md"),
+              ("🔥 tokens", "tok.md"), ("🪛 bins", "bins.md"), ("🃏 evals", "evals.md")]
+
+def gen_pages() -> int:
+    """Write generated overview pages into the stage root only (never into the source tree).
+    A hand-written page of the same name in the source wins."""
+    try:
+        import kbpages
+    except Exception as e:                       # noqa: BLE001
+        info(yellow(f"  pages: kbpages import failed ({e})")); return 0
+    n = 0
+    for name, fn_name in PAGE_RENDERERS:
+        fn = getattr(kbpages, fn_name, None)
+        if fn is None or (ROOT / name).exists():
+            continue
+        try:
+            (STAGE / name).write_text(fn(ROOT), encoding="utf-8"); n += 1
+        except Exception as e:                   # noqa: BLE001
+            info(yellow(f"  pages: {name} failed ({type(e).__name__}: {e})"))
+    info(f"  pages: {green(str(n))} generated")
+    return n
+
+def _meta_pages() -> list:
+    return [(t, p) for t, p in META_PAGES if (STAGE / p).is_file()]
+
+
+# ── 2a. homepage + landing/companion resolution (tags.py specs) ──────────────
+def _html_url(rel: Path) -> str:
+    """Staged-md rel path -> the html url mkdocs emits. mkdocs maps both index.md
+    and README.md to <dir>/index.html, so do not naively swap the suffix."""
+    if rel.name.lower() in ("readme.md", "index.md"):
+        parent = rel.parent
+        return "index.html" if str(parent) == "." else f"{parent}/index.html"
+    return str(rel.with_suffix(".html"))
+
+def _resolve(d: Path, code: str, spec) -> str | None:
+    """First existing file in `spec` under dir d -> its stage-relative .md path
+    (mkdocs converts .md -> .html itself, so source links stay warning-free).
+    Use _html_url() on the result for direct JS navigation."""
+    if not d.is_dir():
+        return None
+    for cand in spec:
+        f = d / cand.format(code=code)
+        if f.is_file():
+            return str(f.relative_to(STAGE))
+    return None
+
+def _landing(d: Path, code: str) -> str | None:
+    url = _resolve(d, code, TAGS.LANDING_SPEC)
+    if url:
+        return url
+    mds = sorted(d.glob("*.md")) if d.is_dir() else []
+    return str(mds[0].relative_to(STAGE)) if mds else None
+
+def _entry_url(d: Path, code: str) -> str | None:
+    """Where a tile / area click lands: the todo file first, else the landing page."""
+    return _resolve(d, code, TAGS.TODO_SPEC) or _landing(d, code)
+
+def _tile(code: str, emoji: str, label: str, url: str | None) -> str:
+    """emoji + code only = glanceable overview · label = hover title."""
+    inner = (f'<span class="kb-tile-e">{html.escape(emoji or "📁")}</span>'
+             f'<span class="kb-tile-c">{html.escape(code)}</span>')
+    title = f' title="{html.escape(label)}"' if label else ""
+    if not url:
+        return f'<span class="kb-tile kb-tile-off"{title}>{inner}</span>'
+    return f'<a class="kb-tile" href="{html.escape(_html_url(Path(url)))}" data-code="{html.escape(code)}"{title}>{inner}</a>'
+
+def _cold_archive() -> list:
+    """[(name, emoji, where)] folders under the archive dir: kept in the source tree, not on the site."""
+    base = ROOT / ARCHIVE
+    if not base.is_dir():
+        return []
+    return [(d.name, _emoji(d.name) or "📦", f"{ARCHIVE}/{d.name}")
+            for d in sorted(p for p in base.iterdir() if p.is_dir() and not p.name.startswith("."))]
+
+def _archive_html(rows: list) -> list:
+    cold = _cold_archive()
+    if not rows and not cold:
+        return []
+    e = html.escape
+    L = [f'<div class="kb-sec kb-arch-head"><span>archive {PARKED_LABEL}</span></div>']
+    if rows:
+        L.extend(['<nav class="kb-tiles kb-arch">', *rows, "</nav>"])
+    if cold:
+        L.append('<div class="kb-cold"><span class="kb-cold-h">archived · off the site</span>' + "".join(
+            f'<span class="kb-cold-i" title="{e(where)}">{e(emo)} {e(name)}</span>' for name, emo, where in cold) + "</div>")
+    return L + [""]
+
+def gen_homepage():
+    """Home = straight tiles (no blurb): emoji · code (label = hover). Recently visited
+    sits on top as a compact list (kb.js fills #kb-recent)."""
+    # the hidden h1 stops Material auto-inserting a big page-title heading above the tiles
+    L = ["---", f"title: {json.dumps(TITLE, ensure_ascii=False)}", "hide:", "  - toc", "  - navigation", "---", "",
+         f'<h1 class="kb-sr">{html.escape(TITLE)}</h1>', "",
+         '<div id="kb-recent" class="kb-recent"></div>', ""]
+    if CONFLICTS:           # not published (duplicate pages) -> the original links, the copy is named
+        rows = [f'<li><a href="{_html_url(Path(conflict_original(r)))}">{html.escape(conflict_original(r))}</a> '
+                f'<code>{html.escape(Path(r).name)}</code></li>' for r in sorted(CONFLICTS)]
+        L.extend([f'<div class="kb-warn">⚠️ {len(CONFLICTS)} sync conflict{"s" * (len(CONFLICTS) > 1)} '
+                  f'- merge the copy into the file, then delete it<ul>', *rows, "</ul></div>", ""])
+    def section(title: str, tiles: list[str]):
+        if tiles:
+            L.extend([f'<div class="kb-sec">{title}</div>', '<nav class="kb-tiles">', *tiles, "</nav>", ""])
+    section("areas", [_tile(code, _emoji(code), _label(code), _entry_url(STAGE / code, code))
+                      for code in TAGS.AREA_ORDER])
+    active = [Path(r).name for r in _nav_top_dirs() if r.startswith(PD + "/")]
+    section("projects", [_tile(code, _emoji(code), _label(code), _entry_url(STAGE / PD / code, code)) for code in active])
+    def arch_row(code):
+        url = _entry_url(STAGE / PD / code, code)
+        e = html.escape
+        return (f'<a class="kb-tile kb-arow" href="{e(_html_url(Path(url)))}" data-code="{e(code)}" title="{e(_label(code))}">'
+                f'<span class="kb-arow-e">{e(_emoji(code) or "📁")}</span><span class="kb-arow-c">{e(code)}</span>'
+                f'<span class="kb-arow-l">{e(_label(code))}</span></a>') if url else ""
+    parked = [Path(r).name for r in _parked_dirs()]
+    L.extend(_archive_html([r for r in map(arch_row, parked) if r]))
+    L.append(f'<div class="kb-foot">built {time.strftime("%Y-%m-%d %H:%M")} · <kbd>h</kbd> keys</div>')
+    idx = STAGE / "index.md"
+    if idx.exists():        # break any hardlink before writing
+        idx.unlink()
+    idx.write_text("\n".join(L) + "\n", encoding="utf-8")
+
+
+# ── 2b. client-side assets: search index + companions + kb.js/kb.css ─────────
+def _title_of(md: Path) -> str:
+    try:
+        txt = md.read_text(encoding="utf-8", errors="replace")
+        fm = re.match(r"^---\n.*?\n---\n", txt, re.S)        # skip YAML frontmatter
+        for line in (txt[fm.end():] if fm else txt).splitlines():
+            s = line.strip()
+            # H1 only: todo files open with a status header (`## ⏳`) - that is no title
+            if s.startswith("# "):
+                return s[2:].strip() or md.stem
+            if s:
+                break
+    except OSError:
+        pass
+    return md.stem
+
+def _emojis_in(s: str) -> str:
+    return "".join(ch for ch in s if TAGS.is_emoji_char(ch))
+
+def _tab_dirs() -> list:
+    """every top tab's rel dir, in tab order: areas · projects · parked · extra folders."""
+    return _nav_top_dirs() + _parked_dirs() + _extra_dirs()
+
+def _companions_map() -> dict:
+    """{area|project key -> {todo,notes,res,ref,home html urls}} from the tags.py specs,
+    so the web keys (t/n/r) follow the same file conventions as the CLI tools."""
+    out: dict = {}
+    for rel in _tab_dirs():
+        d, code = STAGE / rel, Path(rel).name
+        c = {}
+        for name, spec in (("todo", TAGS.TODO_SPEC), ("notes", TAGS.NOTES_SPEC), ("res", TAGS.RES_SPEC),
+                           ("ref", getattr(TAGS, "REF_SPEC", []))):
+            u = _resolve(d, code, spec)
+            if u:
+                c[name] = _html_url(Path(u))     # JS navigates straight to the html
+        home = (getattr(TAGS, "TAB_HOME", {}) or {}).get(rel)
+        if home and (STAGE / home).is_file():    # pinned tab landing
+            c["home"] = _html_url(Path(home))
+        if c:
+            out[rel] = c
+    return out
+
+def _jump_codes(comp: dict) -> list:
+    """[{c: code, k: key, e: emoji, l: label, u: html}] per top tab: typed into the
+    palette -> that area's todo (or landing)."""
+    out = []
+    for rel in _tab_dirs():
+        code = Path(rel).name
+        land = _landing(STAGE / rel, code)
+        u = comp.get(rel, {}).get("todo") or (_html_url(Path(land)) if land else "")
+        if u:                                         # k = area key (= kb.js COMP_KEY) -> breadcrumb emoji
+            out.append({"c": code, "k": rel, "e": _emoji(code), "u": u, "l": _label(code)})
+    meta = _meta_pages()
+    if meta:                                          # `mg` = first generated page, its tab row lists the rest
+        out.append({"c": "mg", "k": "mg", "e": META_LABEL, "u": _html_url(Path(meta[0][1])),
+                    "l": "meta: " + " · ".join(Path(p).stem for _, p in meta)})
+    return out
+
+
+_FENCE = re.compile(r"^\s*(```|~~~)")
+_HDR = re.compile(r"^#|^\s*(?:[-*+]|\d+\.)\s+#")     # py-markdown: no space needed · `####...` = empty h6 · `- #x` = heading in a li
+_SETEXT, _NOTPARA = re.compile(r"^(=+|-+)\s*$"), re.compile(r"^\s*$|^\s*([-*+>|#]|\d+[.)])\s|^ {4}|^\s*<")
+
+def _head_lines(text: str) -> list:
+    """1-based line of every md heading (fence-aware, front matter skipped): entry N is the
+    Nth h[id] on the built page, so the editor key can open the file at a heading."""
+    lines, out, fence, i0 = text.split("\n"), [], False, 0
+    if lines and lines[0].strip() == "---":
+        i0 = next((j + 1 for j in range(1, len(lines)) if lines[j].strip() in ("---", "...")), 0)
+    for i in range(i0, len(lines)):
+        if _FENCE.match(lines[i]):
+            fence = not fence
+        elif not fence and _HDR.match(lines[i]):
+            out.append(i + 1)
+        elif not fence and i > i0 and _SETEXT.match(lines[i]) and not _NOTPARA.match(lines[i - 1]) \
+                and (not out or out[-1] != i):           # `title` + `===` / `---` under a plain line = h1 / h2
+            out.append(i)
+    return out
+
+def _git_roots() -> list:
+    """git work trees at most 4 levels below the root (deeper repo wins when a file sits in several)."""
+    out, base = [], len(ROOT.parts)
+    for r, dirs, files in os.walk(ROOT):
+        rp = Path(r)
+        if ".git" in dirs or ".git" in files:
+            out.append(rp)
+        dirs[:] = [d for d in dirs if not _skip_dir(rp / d) and len(rp.parts) - base < 4]
+    return sorted(out, key=lambda p: len(p.parts))
+
+def _added_times() -> dict:
+    """root-rel md path -> epoch it was first committed (newest add wins: deleted + re-added = new again) ·
+    untracked = its mtime (newest of all) · renames keep the old date (no flood on a reorg).
+    One `git log --diff-filter=A` per repo - stateless, same answer on every box."""
+    out: dict = {}
+    for r in _git_roots():
+        pre = "" if r == ROOT else str(r.relative_to(ROOT)) + "/"
+        try:
+            log = subprocess.run(["git", "-C", str(r), "log", "--diff-filter=A", "--format=%x00%ct", "--name-only", "--", "*.md"],
+                                 capture_output=True, text=True, timeout=30).stdout
+            unt = subprocess.run(["git", "-C", str(r), "ls-files", "--others", "--exclude-standard", "--", "*.md"],
+                                 capture_output=True, text=True, timeout=30).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        seen: dict = {}
+        for chunk in log.split("\x00")[1:]:
+            ts, *names = chunk.strip().split("\n")
+            for n in names:
+                if n.strip():
+                    seen.setdefault(pre + n.strip(), int(ts))   # log = newest first -> first seen = latest add
+        for n in unt.splitlines():
+            try:
+                seen[pre + n] = int((r / n).stat().st_mtime)
+            except OSError:
+                pass
+        out.update(seen)
+    return out
+
+def gen_assets():
+    """stage/assets/{kb_index.js,kb_conf.js,kb.js,kb.css,...}: a plain-<script> search index +
+    companion map (no fetch -> works over file://), plus the palette/nav code."""
+    adir = STAGE / "assets"
+    adir.mkdir(parents=True, exist_ok=True)
+    idx, text, fresh = [], [], []
+    added = _added_times()
+    for md in sorted(STAGE.rglob("*.md")):
+        rel = md.relative_to(STAGE)
+        if rel.parts and rel.parts[0] in ("assets", "theme"):
+            continue
+        title = _title_of(md)
+        body = ""
+        src = str(rel) if (ROOT / rel).exists() else ""    # editable source (empty for generated pages)
+        if rel != Path("index.md") and src:
+            body = md.read_text(encoding="utf-8", errors="replace")
+            text.append([_html_url(rel), body])
+            if str(rel) in added and not NEW_SKIP.search(str(rel)):
+                fresh.append({"u": _html_url(rel), "t": title, "ts": added[str(rel)]})
+        # m = source mtime (epoch s), read off the STAGED copy (copy2 keeps it) = the version this page
+        # renders -> the checkbox toggle refuses when the source moved on since
+        try:
+            mt = int(md.stat().st_mtime)
+        except OSError:
+            mt = 0
+        ent = {"u": _html_url(rel), "t": title,
+               "a": rel.parts[0] if len(rel.parts) > 1 else "", "e": _emojis_in(title), "s": src, "m": mt}
+        hl = _head_lines(body) if body and src else []
+        if hl:
+            ent["h"] = hl
+        idx.append(ent)
+    comp = _companions_map()
+    groups = _area_groups()                            # per-tab page lists for keyboard nav
+    (adir / "kb_index.js").write_text(
+        "window.KB_IDX=" + json.dumps(idx, ensure_ascii=False) + ";\n"
+        "window.KB_COMPANIONS=" + json.dumps(comp, ensure_ascii=False) + ";\n"
+        "window.KB_AREAS=" + json.dumps(groups, ensure_ascii=False) + ";\n"
+        "window.KB_CODES=" + json.dumps(_jump_codes(comp), ensure_ascii=False) + ";\n"
+        "window.KB_PARKED=" + json.dumps({"label": PARKED_LABEL, "keys": _parked_dirs()}, ensure_ascii=False) + ";\n"
+        "window.KB_META=" + json.dumps({"label": META_LABEL, "pages": [_html_url(Path(p)) for _, p in _meta_pages()]},
+                                       ensure_ascii=False) + ";\n"
+        "window.KB_NEW=" + json.dumps(sorted(fresh, key=lambda x: -x["ts"])[:NEW_MAX], ensure_ascii=False) + ";\n",
+        encoding="utf-8")
+    # full-text corpus for the palette's "text" mode - loaded lazily (script tag, not fetch
+    # -> works over file://) and only when no kbserve /api/grep answers.
+    (adir / "kb_text.js").write_text(
+        "window.KB_TEXT=" + json.dumps(text, ensure_ascii=False) + ";\n", encoding="utf-8")
+    for f in sorted(KBASSETS.glob("kb*")) if KBASSETS.is_dir() else []:
+        if f.suffix in (".js", ".css"):
+            shutil.copy2(f, adir / f.name)
+    vend = KBASSETS / "vendor"                         # pinned 3rd-party js (mermaid, plotly) -> assets/vendor/
+    if vend.is_dir():
+        (adir / "vendor").mkdir(exist_ok=True)
+        for f in sorted(vend.glob("*.js")):
+            shutil.copy2(f, adir / "vendor" / f.name)
+    # site settings for the front end (who counts as "owner", base url, title) - loaded before kb.js
+    conf = {"owner": kitconf.OWNER, "others": list(kitconf.OTHERS), "url": kitconf.URL, "title": TITLE}
+    (adir / "kb_conf.js").write_text("window.KBKIT = " + json.dumps(conf, ensure_ascii=False) + ";\n", encoding="utf-8")
+    # design system -> stage/theme/ (own folder, swap to re-skin)
+    if KBTHEME.is_dir():
+        tdir = STAGE / "theme"
+        tdir.mkdir(parents=True, exist_ok=True)
+        for f in KBTHEME.iterdir():
+            if f.is_file() and f.suffix in (".css", ".js", ".svg"):
+                shutil.copy2(f, tdir / f.name)
+    info(f"  search index: {green(str(len(idx)))} pages · companions for "
+         f"{green(str(len(comp)))} areas/projects")
+
+
+# ── 2c. explicit nav: emoji area tabs, then projects, parked, extras ─────────
+def _file_key(p: Path):
+    n = p.name.lower()
+    # todo first -> with navigation.indexes it becomes each area's section landing,
+    # so clicking the top emoji tab opens the todo file directly
+    rank = (0 if n.startswith("todo") else 1 if n in ("index.md", "readme.md")
+            else 2 if n.startswith("notes") else 3 if n == "claude.md" else 4)
+    return (rank, n)
+
+def _dir_nav(d: Path) -> list:
+    """sidebar entries: files labelled by file stem (the file is the structure you navigate by), then subdirs."""
+    entries: list = [{p.stem: str(p.relative_to(STAGE))}
+                     for p in sorted([x for x in d.iterdir()
+                                      if x.is_file() and x.suffix == ".md"], key=_file_key)]
+    for sub in sorted([p for p in d.iterdir() if p.is_dir() and p.name != "assets"]):
+        child = _dir_nav(sub)
+        if child:
+            entries.append({sub.name: child})
+    return entries
+
+def _has_pages(rel: str) -> bool:
+    d = STAGE / rel
+    return d.is_dir() and bool(_dir_nav(d))
+
+def _nav_top_dirs() -> list:
+    """Active tabs: areas (tags.AREA_ORDER), then projects under the projects dir
+    (tags.PROJECT_ORDER, then unlisted project folders alphabetically). Shared by the nav,
+    KB_AREAS and the homepage, so tabs and keyboard area-nav are always identical."""
+    out: list = []
+    def add(rel: str):
+        if rel not in out and _has_pages(rel):
+            out.append(rel)
+    for code in TAGS.AREA_ORDER:
+        add(code)
+    for proj in TAGS.PROJECT_ORDER:
+        add(f"{PD}/{proj}")
+    pd = STAGE / PD
+    known = set(TAGS.PROJECT_ORDER) | set(TAGS.PARKED)
+    if pd.is_dir():
+        for d in sorted(p for p in pd.iterdir() if p.is_dir() and p.name not in known and p.name != "assets"):
+            add(f"{PD}/{d.name}")
+    return out
+
+def _parked_dirs() -> list:
+    return [f"{PD}/{n}" for n in TAGS.PARKED if _has_pages(f"{PD}/{n}")]
+
+def _extra_dirs() -> list:
+    """top-level folders that are neither an area nor the projects dir -> after everything, alphabetical."""
+    skip = set(TAGS.AREA_ORDER) | {"assets", "theme", PD.split("/")[0]}
+    return [d.name for d in sorted(p for p in STAGE.iterdir() if p.is_dir()) if d.name not in skip and _has_pages(d.name)]
+
+def gen_nav() -> list:
+    nav: list = []
+    for rel in _nav_top_dirs():
+        nav.append({_emoji(Path(rel).name) or Path(rel).name: _dir_nav(STAGE / rel)})
+    parked = [{f"{_emoji(Path(r).name)} {Path(r).name}".strip(): _dir_nav(STAGE / r)} for r in _parked_dirs()]
+    if parked:                                          # parked projects as sidebar sections of one tab
+        nav.append({PARKED_LABEL: parked})
+    for rel in _extra_dirs():
+        nav.append({rel: _dir_nav(STAGE / rel)})
+    meta = _meta_pages()
+    if meta:                                            # first tab: generated overview pages
+        nav.insert(0, {META_LABEL: [{t: p} for t, p in meta]})
+    return nav                                          # loose files in the projects dir are omitted (still searchable)
+
+def _flatten_nav(entries, out: list) -> list:
+    """nav tree -> ordered list of page html urls (for keyboard next/prev)."""
+    for e in entries:
+        if isinstance(e, str):
+            out.append(_html_url(Path(e)))
+        else:
+            (label, val), = e.items()
+            if isinstance(val, str):
+                out.append(_html_url(Path(val)))
+            else:
+                _flatten_nav(val, out)
+    return out
+
+def _area_groups() -> list:
+    """[{e: emoji label, pages: [html urls]}] per top-level tab. Drives the keyboard nav:
+    next/prev move WITHIN a tab's page list, [ / ] jump between tabs. Mirrors gen_nav exactly."""
+    return [{"e": label, "pages": _flatten_nav(val, [])}
+            for entry in gen_nav() for label, val in entry.items()]
+
+def _q(s) -> str:
+    return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+def _nav_yaml(entries, ind: int = 1) -> list:
+    pad, out = "  " * ind, []
+    for e in entries:
+        if isinstance(e, str):
+            out.append(f"{pad}- {_q(e)}")
+        else:
+            (label, val), = e.items()
+            if isinstance(val, str):
+                out.append(f"{pad}- {_q(label)}: {_q(val)}")
+            else:
+                out.append(f"{pad}- {_q(label)}:")
+                out.extend(_nav_yaml(val, ind + 1))
+    return out
+
+_NAV_RE = re.compile(r"^nav:\s*$.*?(?=^\S|\Z)", re.M | re.S)
+def render_config():
+    """Write <work>/mkdocs.yml = canonical site/mkdocs.yml + site settings + generated nav."""
+    body = _NAV_RE.sub("", (KBSITE / "mkdocs.yml").read_text(encoding="utf-8"))
+    for key, val in (("site_name", TITLE), ("site_author", kitconf.AUTHOR),
+                     ("docs_dir", str(STAGE)), ("site_dir", str(SITE))):
+        body = re.sub(rf"(?m)^{key}:.*$", lambda m, k=key, v=val: f"{k}: {_q(v)}", body)
+    # cache-bust: stamp every theme/asset ref with the build time so a browser cannot serve a
+    # stale kb.js/kb_index.js over file:// (the query is ignored when reading the file)
+    ts = int(time.time())   # no $ anchor: these lines may carry trailing # comments
+    body = re.sub(r"(?m)^(\s+-\s+)((?:theme|assets)/[^\s?#]+)", rf"\1\2?v={ts}", body)
+    banner = ("# GENERATED by mksite - do not edit.\n"
+              "# Canonical config: site/mkdocs.yml (theme + assets there); the nav: block is generated\n"
+              "# from the staged tree. Edit the canonical file, then rerun `mksite`.\n\n")
+    nav = "\n".join(["nav:"] + _nav_yaml(gen_nav()))
+    hooks = f"hooks:\n  - {KBSITE / 'hooks' / 'kb_md.py'}\n\n"     # render-time md fixes (blank line before a list ...)
+    MKDOCS_YML.write_text(banner + body.rstrip() + "\n\n" + hooks + nav + "\n", encoding="utf-8")
+
+
+# ── bootstrap venv ──────────────────────────────────────────────────────────
+def ensure_venv():
+    if (VENV / "bin" / "mkdocs").exists():
+        return
+    hdr(f"venv missing -> creating {VENV}")
+    subprocess.run([sys.executable, "-m", "venv", str(VENV)], check=True)
+    pip = VENV / "bin" / "pip"
+    subprocess.run([str(pip), "install", "-q", "--upgrade", "pip"], check=True)
+    if REQ.exists():
+        subprocess.run([str(pip), "install", "-q", "-r", str(REQ)], check=True)
+    else:
+        subprocess.run([str(pip), "install", "-q", "mkdocs", "mkdocs-material"], check=True)
+
+
+# ── 3. build ──────────────────────────────────────────────────────────────
+def build() -> tuple[bool, int]:
+    """mkdocs -> site.new/, then swap it in. kbserve serves site/ live - a --clean
+    build straight into it would 404 every page for ~10s per rebuild."""
+    hdr("build  (mkdocs)")
+    new, old = SITE.with_name(SITE.name + ".new"), SITE.with_name(SITE.name + ".old")
+    for d in (new, old):
+        if d.exists():
+            shutil.rmtree(d)
+    proc = subprocess.run(
+        [str(VENV / "bin" / "mkdocs"), "build", "--clean", "-f", str(MKDOCS_YML), "-d", str(new)],
+        cwd=str(WORK), capture_output=True, text=True,
+    )
+    if proc.returncode == 0 and new.is_dir():
+        if SITE.exists():
+            SITE.rename(old)
+        new.rename(SITE)
+        shutil.rmtree(old, ignore_errors=True)
+    else:
+        shutil.rmtree(new, ignore_errors=True)       # failed build -> keep serving the last good tree
+    out = proc.stdout + proc.stderr
+    warns = [l for l in out.splitlines() if "WARNING" in l]
+    errs = [l for l in out.splitlines() if "ERROR" in l or "Traceback" in l]
+    for l in errs:
+        print(red("  " + l))
+    if warns and not QUIET:
+        print(dim(f"  {len(warns)} mkdocs warning(s) (link warnings are re-checked below)"))
+    ok = proc.returncode == 0
+    n_html = len(list(SITE.rglob("*.html"))) if SITE.exists() else 0
+    print(("  " + green("✔") if ok else "  " + red("✗")) +
+          f" build {'ok' if ok else 'FAILED'} · {n_html} html pages")
+    return ok, n_html
+
+
+# ── 4a. md link check (delegate to chklinks.py) ──────────────────────────────
+def check_md(fix: bool) -> int:
+    hdr("verify (a) markdown links - chklinks")
+    cmd = [sys.executable, str(CHKLINKS)]
+    if fix:
+        cmd.append("--fix")
+    cmd.append(str(ROOT))
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    print(proc.stdout.rstrip())
+    if proc.stderr.strip():
+        print(dim(proc.stderr.rstrip()))
+    return proc.returncode
+
+
+# ── 4b. html link check ──────────────────────────────────────────────────────
+class _LinkParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links: list[str] = []      # href/src to validate
+        self.ids: set[str] = set()      # id="" + name="" anchors on this page
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "a" and a.get("href"):
+            self.links.append(a["href"])
+        elif tag in ("img", "script") and a.get("src"):
+            self.links.append(a["src"])
+        elif tag == "link" and a.get("href"):
+            self.links.append(a["href"])
+        if a.get("id"):
+            self.ids.add(a["id"])
+        if a.get("name"):
+            self.ids.add(a["name"])
+
+_SCHEME = re.compile(r"^[a-z][a-z0-9+.\-]*:", re.I)
+def _is_external(href: str) -> bool:
+    return bool(_SCHEME.match(href)) or href.startswith("//")
+
+_id_cache: dict[Path, set] = {}
+def _page_ids(html_file: Path) -> set:
+    if html_file not in _id_cache:
+        p = _LinkParser()
+        try:
+            p.feed(html_file.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            pass
+        _id_cache[html_file] = p.ids
+    return _id_cache[html_file]
+
+def check_html() -> tuple[int, int]:
+    """Validate internal links + anchors across site/. Returns (n_broken, n_unpublished)."""
+    hdr("verify (b) html tree links + anchors")
+    if not SITE.exists():
+        print(red("  no site/ - build first")); return 1, 0
+
+    # 404.html is the server error page: it intentionally uses root-absolute paths
+    # that only resolve under an http root. It is not part of the tree, so do not crawl it.
+    html_files = [h for h in SITE.rglob("*.html") if h.name != "404.html"]
+    broken: list[tuple[str, str]] = []         # (page, href) target missing entirely
+    bad_anchor: list[tuple[str, str]] = []     # (page, href) page ok, #frag missing
+    unpublished: set[str] = set()              # target intentionally not staged
+    seen_target: set[tuple] = set()            # dedup (target, frag, kind)
+
+    for hf in html_files:
+        parser = _LinkParser()
+        try:
+            parser.feed(hf.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        _id_cache[hf] = parser.ids
+        page = str(hf.relative_to(SITE))
+        for href in parser.links:
+            if not href or href in ("#",) or href.startswith("data:"):
+                continue
+            if href.startswith("#"):                       # same-page anchor
+                frag = unquote(href[1:])
+                key = (str(hf), frag, "self")
+                if frag and key not in seen_target:
+                    seen_target.add(key)
+                    if frag not in parser.ids:
+                        bad_anchor.append((page, href))
+                continue
+            if _is_external(href):
+                continue
+            base, frag = urldefrag(href)
+            base = unquote(base.split("?", 1)[0])          # the ?v=<ts> cache-bust is not part of the file
+            if not base:
+                continue
+            # root-absolute (/x) -> resolve against site root; else relative to page
+            if base.startswith("/"):
+                tgt = (SITE / base.lstrip("/")).resolve()
+            else:
+                tgt = (hf.parent / base).resolve()
+            key = (str(tgt), frag)
+            if key in seen_target:
+                continue
+            seen_target.add(key)
+            site_res = SITE.resolve()
+            if site_res not in tgt.parents and tgt != site_res:
+                broken.append((page, href)); continue
+            if tgt.exists():
+                if frag and tgt.suffix.lower() == ".html":
+                    if unquote(frag) not in _page_ids(tgt):
+                        bad_anchor.append((page, href))
+            else:
+                # not in site - an intentionally unpublished source file (pdf, docx ...)?
+                rel = tgt.relative_to(site_res)
+                src_equiv = ROOT / rel
+                if src_equiv.exists() and src_equiv.suffix.lower() != ".html":
+                    unpublished.add(str(rel))
+                else:
+                    broken.append((page, href))
+
+    print(f"  {len(html_files)} pages · {green(str(len(seen_target)))} unique link targets checked")
+    if unpublished:
+        print(dim(f"  {len(unpublished)} link(s) -> unpublished files "
+                  f"(exist in the source tree, not copied, e.g. pdf/docx) - expected"))
+    if bad_anchor:
+        print(yellow(f"  {len(bad_anchor)} broken #anchor(s):"))
+        for page, href in bad_anchor[:25]:
+            print(yellow(f"    {page} -> {href}"))
+        if len(bad_anchor) > 25:
+            print(yellow(f"    ... +{len(bad_anchor) - 25} more"))
+    if broken:
+        print(red(f"  {len(broken)} BROKEN internal link(s):"))
+        for page, href in broken[:40]:
+            print(red(f"    {page} -> {href}"))
+        if len(broken) > 40:
+            print(red(f"    ... +{len(broken) - 40} more"))
+    if not broken and not bad_anchor:
+        print("  " + green("✔ no broken internal links or anchors"))
+    check_html.broken, check_html.bad_anchor = broken, bad_anchor      # for the report
+    return len(broken) + len(bad_anchor), len(unpublished)
+check_html.broken = []
+check_html.bad_anchor = []
+
+
+# ── 4d. "float" the broken links: editor-friendly report (source file:line) ──
+def _find_line(path: Path, *needles) -> int:
+    try:
+        for i, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if any(n and n in line for n in needles):
+                return i
+    except OSError:
+        pass
+    return 0
+
+def _chklinks_json() -> dict:
+    """{src_rel: [[raw, dest], ...]} of every broken md link (chklinks --json)."""
+    try:
+        proc = subprocess.run([sys.executable, str(CHKLINKS), "--json", str(ROOT)],
+                              capture_output=True, text=True)
+        return json.loads(proc.stdout or "{}")
+    except Exception:
+        return {}
+
+def write_broken_report() -> Path | None:
+    """Write <work>/broken-links.md - each broken link as `file.md:LINE -> target`
+    so it can be jumped to and fixed or removed. Returns the path (or None if clean)."""
+    md_broken = _chklinks_json()
+    html_broken = getattr(check_html, "broken", [])
+    html_anchor = getattr(check_html, "bad_anchor", [])
+    report = WORK / BROKEN_REPORT
+    if not (md_broken or html_broken or html_anchor):
+        if report.exists():
+            report.unlink()
+        return None
+
+    out = [f"# broken links - {TITLE}",
+           f"_generated {time.strftime('%Y-%m-%d %H:%M')} by `mksite` · "
+           f"fix the source then rerun, or delete the line. `mksite --fix` repairs moved-file links._\n"]
+
+    if md_broken:
+        n = sum(len(v) for v in md_broken.values())
+        out.append(f"## markdown source links - {n}\n")
+        for src in sorted(md_broken):
+            f = ROOT / src
+            for raw, _dest in md_broken[src]:
+                tok = raw.split()[0].split("#", 1)[0]
+                ln = _find_line(f, f"]({raw})", f"]({tok})", tok)
+                loc = src + (f":{ln}" if ln else "")
+                out.append(f"- `{loc}` -> `{raw}`")
+        out.append("")
+
+    def _loc(page, href):
+        # source md uses .md links; the html href carries .html - try both forms.
+        srcmd = ROOT / Path(page).with_suffix(".md")
+        base = href.split("#", 1)[0]
+        ln = _find_line(srcmd, href, base, base.replace(".html", ".md"),
+                        href.replace(".html", ".md"))
+        return f"{Path(page).with_suffix('.md')}" + (f":{ln}" if ln else "")
+
+    if html_anchor:
+        out.append(f"## missing #anchors (link target page ok, fragment gone) - {len(html_anchor)}\n")
+        for page, href in html_anchor:
+            out.append(f"- `{_loc(page, href)}` -> `{href}`")
+        out.append("")
+
+    if html_broken:
+        out.append(f"## broken html-tree links - {len(html_broken)}\n")
+        for page, href in html_broken:
+            out.append(f"- `{_loc(page, href)}` -> `{href}`")
+        out.append("")
+
+    report.write_text("\n".join(out) + "\n", encoding="utf-8")
+    return report
+
+
+# ── 4c. online link check ────────────────────────────────────────────────────
+_URL_RE = re.compile(r"https?://[^\s)>\]\"'`]+")
+_LOCAL_HOST = re.compile(
+    r"^https?://(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[?::1\]?|"
+    r"192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|.*\.local)(:\d+)?(/|$)", re.I)
+def _collect_urls() -> list[str]:
+    """External http(s) URLs from the source md, excluding pruned dirs and local/private
+    hosts (localhost, LAN IPs: intentional local-service refs, not dead links)."""
+    urls: set[str] = set()
+    for md in sorted(ROOT.rglob("*.md")):
+        try:
+            if md.is_symlink() or is_conflict(md.name) or _pruned(md):
+                continue
+            text = md.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for m in _URL_RE.finditer(text):
+            u = m.group(0).rstrip(".,;:'\")]}»")
+            if not _LOCAL_HOST.match(u):
+                urls.add(u)
+    return sorted(urls)
+
+def _check_url(url: str, timeout: float = 12.0) -> tuple[str, int | str]:
+    import urllib.request
+    import urllib.error
+    req = urllib.request.Request(url, method="HEAD",
+                                 headers={"User-Agent": "kbkit-linkcheck/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return url, r.status
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 405, 501):                 # HEAD blocked -> retry GET
+            try:
+                req2 = urllib.request.Request(
+                    url, method="GET",
+                    headers={"User-Agent": "kbkit-linkcheck/1.0", "Range": "bytes=0-0"})
+                with urllib.request.urlopen(req2, timeout=timeout) as r:
+                    return url, r.status
+            except Exception as e2:
+                return url, getattr(e2, "code", str(e2))
+        return url, e.code
+    except Exception as e:
+        return url, str(e)
+
+def check_online(limit: int, strict: bool) -> int:
+    hdr("verify (c) external URLs (online)")
+    urls = _collect_urls()
+    cache = {}
+    if CACHE.exists():
+        try:
+            cache = json.loads(CACHE.read_text())
+        except Exception:
+            cache = {}
+    now = time.time()
+    fresh_ok = {u for u, v in cache.items()
+                if v.get("ok") and now - v.get("ts", 0) < 7 * 86400}
+    todo = [u for u in urls if u not in fresh_ok]
+    if limit and len(todo) > limit:
+        info(dim(f"  {len(urls)} urls · {len(fresh_ok)} fresh-ok cached · "
+                 f"checking {limit}/{len(todo)} (--online-limit)"))
+        todo = todo[:limit]
+    else:
+        info(dim(f"  {len(urls)} urls · {len(fresh_ok)} fresh-ok cached · checking {len(todo)}"))
+
+    dead: list[tuple[str, str]] = []
+    with ThreadPoolExecutor(max_workers=24) as ex:
+        futs = {ex.submit(_check_url, u): u for u in todo}
+        done = 0
+        for fut in as_completed(futs):
+            url, status = fut.result()
+            done += 1
+            ok = isinstance(status, int) and status < 400
+            cache[url] = {"ok": ok, "status": status, "ts": now}
+            if not ok:
+                dead.append((url, str(status)))
+            if not QUIET and done % 100 == 0:
+                print(dim(f"    ...{done}/{len(todo)}"))
+    try:
+        CACHE.write_text(json.dumps(cache, indent=0))
+    except OSError:
+        pass
+
+    if dead:
+        print(yellow(f"  {len(dead)} dead/unreachable URL(s):"))
+        for url, status in sorted(dead)[:60]:
+            print(yellow(f"    [{status}] {url}"))
+        if len(dead) > 60:
+            print(yellow(f"    ... +{len(dead) - 60} more (see {CACHE.name})"))
+    else:
+        print("  " + green("✔ all checked URLs reachable"))
+    return len(dead) if strict else 0
+
+
+# ── scheduling (systemd user units: kbkit-build timer + kbkit-serve service) ──
+SYSTEMD_USER = Path.home() / ".config" / "systemd" / "user"
+BUILD_SERVICE = SYSTEMD_USER / "kbkit-build.service"
+BUILD_TIMER = SYSTEMD_USER / "kbkit-build.timer"
+SERVE_SERVICE = SYSTEMD_USER / "kbkit-serve.service"
+
+def _unit_env() -> str:
+    """Environment= line so the units find the same settings as this run."""
+    return f"Environment=KBKIT_CONFIG={kitconf.CONFIG_FILE}\n" if kitconf.CONFIG_FILE else ""
+
+def install_units(addr: str, interval: str = "daily") -> int:
+    """Write + enable a systemd --user rebuild timer and an always-on serve service.
+    Idempotent: rerun to re-point at a new addr/interval. interval = any OnCalendar value."""
+    self_path = Path(__file__).resolve()
+    SYSTEMD_USER.mkdir(parents=True, exist_ok=True)
+    BUILD_SERVICE.write_text(f"""[Unit]
+Description=Rebuild the kbkit site (mksite)
+After=network-online.target
+
+[Service]
+Type=oneshot
+Nice=10
+{_unit_env()}ExecStart={self_path} --quiet
+# exit 1 = build OK but content has broken links (informational, not a service
+# failure); only a real build failure (2) / privacy abort (3) should fail.
+SuccessExitStatus=1
+""")
+    BUILD_TIMER.write_text(f"""[Unit]
+Description=Periodic kbkit site rebuild
+
+[Timer]
+OnCalendar={interval}
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target
+""")
+    SERVE_SERVICE.write_text(f"""[Unit]
+Description=Serve the kbkit site (mksite --static)
+After=network-online.target
+
+[Service]
+{_unit_env()}ExecStart={self_path} --static -a {addr}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+""")
+    print(green(f"wrote {BUILD_SERVICE.name} + {BUILD_TIMER.name} (OnCalendar={interval}) + {SERVE_SERVICE.name} (addr={addr})"))
+    if subprocess.run(["systemctl", "--user", "daemon-reload"]).returncode != 0:
+        print(yellow("systemctl --user not available - units written, enable manually:"))
+        print(dim("  systemctl --user enable --now kbkit-build.timer kbkit-serve.service"))
+        return 0
+    subprocess.run(["systemctl", "--user", "enable", "kbkit-build.timer", "kbkit-serve.service"], check=False)
+    subprocess.run(["systemctl", "--user", "restart", "kbkit-build.timer", "kbkit-serve.service"], check=False)
+    print(green("enabled kbkit-build.timer + kbkit-serve.service.") + dim("  status: systemctl --user status kbkit-serve"))
+    print(dim("  serve while logged out? `loginctl enable-linger $USER`"))
+    return 0
+
+def uninstall_units() -> int:
+    subprocess.run(["systemctl", "--user", "disable", "--now", "kbkit-build.timer", "kbkit-serve.service"], check=False)
+    for f in (BUILD_TIMER, BUILD_SERVICE, SERVE_SERVICE):
+        if f.exists():
+            f.unlink()
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
+    print(green("removed kbkit-build.timer + kbkit-build.service + kbkit-serve.service"))
+    return 0
+
+
+# ── orchestration ─────────────────────────────────────────────────────────
+def serve_static(addr: str) -> int:
+    """Serve the built site via kbserve (static files + /api: full-text grep,
+    token-gated edit/capture, rebuild on save + on source change). No mkdocs serve."""
+    if not (SITE / "index.html").exists():
+        print(red(f"no build at {SITE} - run `mksite` first")); return 2
+    import kbserve
+    if kitconf.CONFIG_FILE:                      # the rebuild subprocess must see the same settings
+        os.environ["KBKIT_CONFIG"] = str(kitconf.CONFIG_FILE)
+    # nice'd: a save / sync batch triggers a ~15s build - never let it compete with the desktop
+    rebuild = ["nice", "-n", "10", sys.executable, str(Path(__file__).resolve()), "--quiet", "--no-verify"]
+    return kbserve.serve(SITE, ROOT, TOKEN, addr, rebuild)
+
+def edit_token() -> int:
+    """Create (once) + print the edit token, with a link that hands it to a browser.
+    Open the link once per browser: kb.js stores the token (the fragment is never
+    sent to the server) and edit + capture work."""
+    import secrets
+    TOKEN.parent.mkdir(parents=True, exist_ok=True)
+    if not TOKEN.exists():
+        TOKEN.write_text(secrets.token_urlsafe(9) + "\n")
+        TOKEN.chmod(0o600)
+        print(green(f"created {TOKEN}"))
+    tok = TOKEN.read_text().strip()
+    print(f"  token: {bold(tok)}   (delete {TOKEN} -> edit API off)")
+    print(dim("  open once per browser (fragment goes to that origin's localStorage, never to the server):"))
+    print(f"   {kitconf.URL}/index.html#kbtoken={tok}")
+    print(dim("  server picks it up live - no restart needed."))
+    return 0
+
+
+def _pruned(p: Path) -> bool:
+    """any dir part pruned by stage() (dot-dir · junk dir · archive dir) -> never a page, no restage on edit."""
+    try:
+        rel = p.relative_to(ROOT)
+    except ValueError:
+        return True
+    return any(should_prune(part) for part in rel.parts[:-1]) or (ROOT / ARCHIVE) in p.parents
+
+def _src_md() -> list[str]:
+    """Source-md set (relative paths) - changes only on add/rename/remove.
+    Skips symlinks, matching stage()'s firewall (never follow)."""
+    return sorted(str(p.relative_to(ROOT)) for p in ROOT.rglob("*.md")
+                  if not p.is_symlink() and not is_conflict(p.name) and not _pruned(p))
+
+def _src_mtime() -> float:
+    best = 0.0
+    for p in ROOT.rglob("*.md"):
+        if p.is_symlink() or is_conflict(p.name) or _pruned(p):
+            continue
+        try:
+            best = max(best, p.stat().st_mtime)
+        except OSError:                                       # raced delete / odd entry
+            pass
+    return best
+
+def _restage(prev_set: list[str]) -> list[str]:
+    """Re-run the staging pipeline so `mkdocs serve` picks up source edits. Only
+    regenerate mkdocs.yml when the file set changed (add/rename/remove -> nav
+    moves) - content-only edits skip it, so the browser gets a smooth content
+    reload instead of a full config restart."""
+    stage(); gen_pages(); gen_homepage(); gen_assets()
+    cur = _src_md()
+    if cur != prev_set:
+        render_config()
+    return cur
+
+def serve(addr: str, watch: bool = False) -> None:
+    """`mkdocs serve` on addr. mkdocs only watches the staged copy, not the source
+    tree; with watch=True a background poller re-stages on source edits so they
+    live-reload too."""
+    mkd = str(VENV / "bin" / "mkdocs")
+    if not watch:
+        os.execv(mkd, [mkd, "serve", "-a", addr, "-f", str(MKDOCS_YML)])
+    stop = threading.Event()
+    def _loop():
+        seen, mt = _src_md(), _src_mtime()
+        while not stop.wait(1.0):
+            m = _src_mtime()
+            if m > mt:
+                mt = m
+                try:
+                    info("source change -> restage"); sys.stdout.flush()
+                    seen = _restage(seen)
+                except Exception as e:                       # keep serving on a bad edit
+                    print(red(f"  restage failed: {e}"), flush=True)
+    threading.Thread(target=_loop, daemon=True).start()
+    print(f"  watch: {green(str(ROOT))} -> restage on edit   ·   serve {green(addr)}", flush=True)
+    try:
+        subprocess.run([mkd, "serve", "-a", addr, "-f", str(MKDOCS_YML)])
+    finally:
+        stop.set()
+
+
+def main() -> int:
+    global QUIET
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("-n", "--online", action="store_true", help="also check external URLs (net stage)")
+    ap.add_argument("-l", "--online-limit", type=int, default=0, help="cap online checks")
+    ap.add_argument("-x", "--online-strict", action="store_true", help="dead URLs -> exit 1")
+    ap.add_argument("-f", "--fix", action="store_true", help="chklinks --fix on the source md")
+    ap.add_argument("-m", "--serve", action="store_true", help="mkdocs serve after build")
+    ap.add_argument("-w", "--watch", action="store_true",
+                    help="serve + auto-restage on source edits (live reload)")
+    ap.add_argument("-s", "--static", action="store_true",
+                    help="serve the built site via kbserve (no mkdocs; for always-on)")
+    ap.add_argument("-a", "--addr", default=kitconf.ADDR, metavar="HOST:PORT",
+                    help=f"bind addr for --serve/--watch/--static (default {kitconf.ADDR}, from kbkit.toml)")
+    ap.add_argument("-o", "--open", action="store_true", help="open site/index.html")
+    ap.add_argument("-X", "--no-verify", action="store_true", help="skip link checks")
+    ap.add_argument("-q", "--quiet", action="store_true", help="less chatter")
+    ap.add_argument("-i", "--install", metavar="WHEN", nargs="?", const="daily",
+                    help="install systemd --user units: kbkit-build timer (OnCalendar, default daily) + kbkit-serve service")
+    ap.add_argument("-u", "--uninstall", action="store_true", help="remove the timer + serve units")
+    ap.add_argument("-k", "--edit-token", action="store_true",
+                    help="create/print the token that unlocks in-browser edit + capture")
+    args = ap.parse_args()
+    QUIET = args.quiet
+
+    if args.edit_token:
+        return edit_token()
+    if args.uninstall:
+        return uninstall_units()
+    if args.install:
+        return install_units(args.addr, args.install)
+    if args.static:
+        return serve_static(args.addr)
+
+    # one build at a time: the timer, kbserve's rebuilds and a manual run all
+    # rmtree the same stage -> queue up instead of trampling each other
+    import fcntl
+    WORK.mkdir(parents=True, exist_ok=True)
+    lock = open(WORK / ".mksite.lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+
+    t0 = time.time()
+    if not (KBSITE / "mkdocs.yml").exists():
+        print(red(f"no mkdocs.yml in {KBSITE}")); return 2
+    ensure_venv()
+
+    hdr(f"stage  {ROOT} -> {STAGE}  (md + images, no symlinks)")
+    external, unpublished = stage()
+    if external and not QUIET:
+        print(dim(f"  {len(external)} symlink(s) not followed (expected):"))
+        for rel, tgt in external[:20]:
+            print(dim(f"    {rel} -> {tgt}"))
+    gen_pages()                           # board · map ... -> stage root, before the config (meta tab)
+    gen_homepage()
+    gen_assets()
+    render_config()                       # mkdocs.yml = canonical + generated nav
+
+    ok, n_html = build()
+    if not ok:
+        print(red("\nbuild failed - aborting verify")); return 2
+
+    rc = 0
+    report = None
+    if not args.no_verify:
+        rc_md = check_md(args.fix)
+        n_broken, _ = check_html()
+        if rc_md != 0 or n_broken:
+            rc = 1
+        report = write_broken_report()
+        if args.online:
+            rc_net = check_online(args.online_limit, args.online_strict)
+            if rc_net:
+                rc = 1
+
+    dt = time.time() - t0
+    index = SITE / "index.html"
+    hdr("done")
+    print(f"  tree:  {green('file://' + str(index))}")
+    if report:
+        print(f"  broken:{yellow(' ' + str(report))}  {dim('(fix the source then rerun, or delete the line)')}")
+    print(f"  serve: {dim('mksite --serve')} live  ·  {dim('mksite --watch')} live+auto-restage  ·  {dim('mksite --static')} always-on")
+    print(f"  {dim(f'{dt:.1f}s')}  ·  exit {('0 ' + green('clean')) if rc == 0 else red(str(rc))}")
+
+    lock.close()                          # serve/watch run for hours - do not block other builds
+    if args.open:
+        subprocess.run(["xdg-open", str(index)], check=False)
+    if args.serve or args.watch:
+        serve(args.addr, watch=args.watch)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

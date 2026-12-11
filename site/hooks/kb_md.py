@@ -1,0 +1,295 @@
+"""mkdocs hook - makes quickly-typed md render the way it reads.
+
+Python-Markdown wants a blank line before a list; many phone editors do not care, so a
+note like
+    Marcus Aurelius - the obstacle is the way
+    - stoicism as armor
+melts into one paragraph. The blank is inserted at render time only: the source md and
+the stage stay byte-identical (text search, line numbers, edit all see the real file).
+Wired in by mksite render_config() (`hooks:`), not by the canonical mkdocs.yml.
+"""
+import os
+import re
+
+# -- stage image -> site = hardlink, not a copy ---------------------------------
+# mkdocs copies every docs_dir image into site_dir on every build. Stage and site live
+# in the same work dir, so a hardlink writes 0 bytes. Images only, docs_dir only
+# (theme/venv files keep the real copy) · dst is unlinked first: copyfile onto a shared
+# inode would write THROUGH to the stage (and to the source if the stage linked it) ·
+# a failed link falls back to mkdocs' own copy.
+IMG = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".bmp", ".ico", ".avif"}   # = mksite IMAGE_SUFFIXES
+DOCS = ""
+_COPY = None
+
+
+def site_copy(src: str, dst: str) -> None:
+    if DOCS and os.path.splitext(src)[1].lower() in IMG and os.path.realpath(src).startswith(DOCS + os.sep):
+        if os.path.isdir(dst):
+            dst = os.path.join(dst, os.path.basename(src))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        try:
+            if os.path.lexists(dst):
+                os.unlink(dst)
+            os.link(src, dst)
+            return
+        except OSError:
+            pass
+    _COPY(src, dst)
+
+
+def on_config(config):
+    global DOCS, _COPY
+    from mkdocs import utils
+    DOCS = os.path.realpath(config["docs_dir"])
+    if _COPY is None:
+        _COPY = utils.copy_file
+    utils.copy_file = site_copy                     # files.File.copy_file calls utils.copy_file at run time
+    return config
+
+
+LIST = re.compile(r"^ {0,3}(?:[-*+]|\d+[.)]) +\S")
+FENCE = re.compile(r"^\s*(?:```|~~~)")
+HEAD = re.compile(r"^ {0,3}#{1,6}\s")
+
+
+def loosen(md: str) -> str:
+    out, fence, in_list = [], False, False
+    for line in md.split("\n"):
+        if FENCE.match(line):
+            fence = not fence
+        elif not fence:
+            if not line.strip() or HEAD.match(line):
+                in_list = False                     # blank / heading ends the list
+            elif LIST.match(line):
+                if not in_list and out and out[-1].strip():
+                    out.append("")                  # the fix: text line -> list
+                in_list = True
+            # other lines (incl. lazy continuations inside a list) pass through
+        out.append(line)
+    return "\n".join(out)
+
+
+# Obsidian callouts `> [!tip]+ title` -> Material admonitions (!!! open · ??? folded · ???+ foldable-open).
+# All Obsidian types + aliases · GitHub alerts (NOTE TIP IMPORTANT WARNING CAUTION) use the same syntax.
+CALLOUT = re.compile(r"^ {0,3}> ?\[!([A-Za-z-]+)\]([+-]?) *(.*)$")
+QUOTE = re.compile(r"^ {0,3}> ?(.*)$")
+CALLOUT_TYPE = {   # Obsidian alias -> Material type (unknown -> note, label kept as the title)
+    "note": "note", "abstract": "abstract", "summary": "abstract", "tldr": "abstract", "info": "info",
+    "tip": "tip", "hint": "tip", "important": "tip", "success": "success", "check": "success", "done": "success",
+    "question": "question", "help": "question", "faq": "question", "warning": "warning", "caution": "warning",
+    "attention": "warning", "failure": "failure", "fail": "failure", "missing": "failure", "danger": "danger",
+    "error": "danger", "bug": "bug", "example": "example", "quote": "quote", "cite": "quote"}
+
+
+def callouts(md: str) -> str:
+    lines, out, fence, i = md.split("\n"), [], False, 0
+    while i < len(lines):
+        line = lines[i]
+        if FENCE.match(line):
+            fence = not fence
+        m = not fence and CALLOUT.match(line)
+        if not m:
+            out.append(line); i += 1
+            continue
+        kind, fold, title = m.group(1).lower(), m.group(2), m.group(3).strip()
+        body = []
+        i += 1
+        while i < len(lines) and QUOTE.match(lines[i]):
+            body.append(QUOTE.match(lines[i]).group(1)); i += 1
+        mat = CALLOUT_TYPE.get(kind, "note")
+        title = title or (kind.capitalize() if mat != kind else "")
+        mark = "!!!" if not fold else ("???+" if fold == "+" else "???")
+        if out and out[-1].strip():
+            out.append("")
+        out.append(f'{mark} {mat}' + (' "' + title.replace('"', "'") + '"' if title else ""))
+        out.extend(("    " + b) if b.strip() else "" for b in callouts(loosen("\n".join(body))).split("\n"))   # nested `>> [!x]` · list in the body
+        out.append("")
+    return "\n".join(out)
+
+
+# -- md aliases: an in-tree symlink to another md file --------------------------
+# mksite never stages a symlink (no duplicate page), so every link to the alias would be
+# a 404. mksite writes {alias: target} (root-relative) next to the stage; links are
+# rewritten to the target at render time (the source md stays byte-identical) and
+# on_post_build drops a redirect stub at the alias url (typed urls, old bookmarks).
+ALIASES: dict = {}
+MDLINK = re.compile(r"(\]\(\s*<?)([^)\s<>#?]+\.md)(?=[#?)\s>])")     # [t](x.md#a) · [t](<x.md>)
+REFDEF = re.compile(r"^( {0,3}\[[^\]]+\]:\s*<?)([^\s<>#?]+\.md)(?=[#?\s>]|$)")   # [t]: x.md
+CODE = re.compile(r"(`+)[^`]*?\1")
+
+
+def load_aliases(docs_dir: str) -> dict:
+    import json
+    p = os.path.join(os.path.dirname(os.path.normpath(docs_dir)), "aliases.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def root_abs() -> str:
+    """the source tree's absolute path with a trailing slash (mksite exports KBKIT_ROOT), or ''."""
+    r = os.environ.get("KBKIT_ROOT", "").replace("\\", "/").rstrip("/")
+    return r + "/" if r else ""
+
+
+def alias_links(md: str, src: str, aliases: dict, root: str = None) -> str:
+    """Links (md) to an alias -> the same link to its target · absolute links into the
+    source tree (`/path/to/root/x.md`) -> page-relative, so they resolve on the site.
+    Code spans + fences untouched · other absolute paths untouched."""
+    import posixpath
+    root = root_abs() if root is None else root
+    base = posixpath.dirname(src.replace("\\", "/"))
+
+    def fix(m):
+        t = m.group(2)
+        if "://" in t:
+            return m.group(0)
+        if t.startswith("/"):
+            if not root or not t.startswith(root):
+                return m.group(0)
+            rel = posixpath.normpath(t[len(root):])
+            if rel.startswith(".."):                         # outside the tree -> as-is
+                return m.group(0)
+            return m.group(1) + posixpath.relpath(aliases.get(rel, rel), base or ".")
+        hit = aliases.get(posixpath.normpath(posixpath.join(base, t)))
+        return m.group(1) + posixpath.relpath(hit, base or ".") if hit else m.group(0)
+
+    def line_fix(line: str) -> str:
+        out, last = [], 0
+        for c in CODE.finditer(line):                       # only rewrite outside `code`
+            out.append(MDLINK.sub(fix, line[last:c.start()])); out.append(c.group(0)); last = c.end()
+        out.append(MDLINK.sub(fix, line[last:]))
+        return REFDEF.sub(fix, "".join(out))
+
+    res, fence = [], False
+    for line in md.split("\n"):
+        if FENCE.match(line):
+            fence = not fence
+        res.append(line if fence or FENCE.match(line) else line_fix(line))
+    return "\n".join(res)
+
+
+def html_url(rel: str) -> str:
+    """= mksite._html_url: README.md / index.md -> <dir>/index.html."""
+    d, n = os.path.split(rel)
+    if n.lower() in ("readme.md", "index.md"):
+        return os.path.join(d, "index.html") if d else "index.html"
+    return rel[:-3] + ".html"
+
+
+def stub_html(alias: str, target: str) -> str:
+    import html as _h
+    href = _h.escape(os.path.relpath(html_url(target), os.path.dirname(html_url(alias)) or "."))
+    return ('<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex">'
+            f'<title>{_h.escape(os.path.basename(target))}</title>'
+            f'<link rel="canonical" href="{href}"><meta http-equiv="refresh" content="0; url={href}">'
+            f'<script>location.replace("{href}"+location.hash)</script>'
+            f'<p>{_h.escape(os.path.basename(alias))} -> <a href="{href}">{_h.escape(target)}</a></p>\n')
+
+
+def on_pre_build(config):
+    global ALIASES
+    ALIASES = load_aliases(config["docs_dir"])
+
+
+def on_post_build(config):
+    """Alias url -> tiny redirect to the target · never over a real page."""
+    for alias, target in ALIASES.items():
+        out = os.path.join(config["site_dir"], html_url(alias))
+        if os.path.exists(out) or not os.path.isdir(os.path.dirname(out) or "."):
+            continue
+        with open(out, "w", encoding="utf-8") as f:
+            f.write(stub_html(alias, target))
+
+
+def on_page_markdown(markdown, page, config, files):
+    md = alias_links(markdown, page.file.src_uri, ALIASES)
+    return loosen(callouts(md))
+
+
+# -- stable decision-record anchors ---------------------------------------------
+# `### ADR-005 2026-01-20 title (Proposed)` slugs to `#adr-005-2026-01-20-title-proposed`, so
+# the link dies the day the status flips to Accepted. The heading id becomes `adr-005`
+# (permalink + TOC follow) and the old slug stays as a hidden alias so older links still
+# land. Bullet form `- **ADR-028** ...` gets `id="adr-028"` on its li. The first record
+# per number on a page wins (a second one keeps its slug, never a duplicate id).
+# The prefix is `ADR` or `D` followed by a 3-digit number.
+REC_HEAD = re.compile(r'<h([1-6]) id="((adr|d)-(\d{3})[^"]*)"')
+REC_LI = re.compile(r'<li>(\s*)<strong>((?:ADR|D)-(\d{3}))</strong>')
+
+
+def stable_records(html: str, toc=None) -> str:
+    seen, remap = set(), {}
+
+    def head(m):
+        old, new = m.group(2), f"{m.group(3)}-{m.group(4)}"
+        if new in seen or old == new:
+            seen.add(new)
+            return m.group(0)
+        seen.add(new)
+        remap[old] = new
+        return f'<h{m.group(1)} id="{new}"'
+
+    out = REC_HEAD.sub(head, html)
+    for old, new in remap.items():
+        out = out.replace(f'href="#{old}"', f'href="#{new}"')                      # permalink
+        out = re.sub(rf'(<h[1-6] id="{new}"[^>]*>)', rf'\1<span id="{old}" class="kb-alias"></span>', out, count=1)
+
+    def li(m):
+        new = m.group(2).lower()
+        if new in seen:
+            return m.group(0)
+        seen.add(new)
+        return f'<li id="{new}">{m.group(1)}<strong>{m.group(2)}</strong>'
+
+    out = REC_LI.sub(li, out)
+    if toc is not None and remap:
+        stack = list(toc)
+        while stack:
+            it = stack.pop()
+            if getattr(it, "id", None) in remap:
+                it.id = remap[it.id]
+            stack.extend(getattr(it, "children", []) or [])
+    return out
+
+
+def on_page_content(html, page, config, files):
+    return stable_records(html, getattr(page, "toc", None))
+
+
+MERMAID_JS = "assets/vendor/mermaid-11.17.2.min.js"     # pinned npm tarball · a bump = a new file name here + in site/assets/vendor
+_BUNDLE = re.compile(r'<script src="[^"]*assets/javascripts/bundle\.[^"]*"')
+
+
+_MMD_PRE = re.compile(r'(<pre class="mermaid"><code>(.*?)</code></pre>)', re.S)
+
+
+def mmd_src(output: str) -> str:
+    """Keep each mermaid source in a hidden span right after its block (kb_mmd.js fullscreen):
+    Material renders into a CLOSED shadow root, so the source is gone from the DOM ·
+    an attribute, not text = not in search / page text."""
+    import html as H
+    return _MMD_PRE.sub(lambda m: m.group(1) + '<span class="kb-mmd" hidden data-src="'
+                        + H.escape(H.unescape(m.group(2)), quote=True) + '"></span>', output)
+
+
+def mermaid_tag(output: str, page_url: str, js: str = MERMAID_JS) -> str:
+    """Page with a ```mermaid block -> load the vendored mermaid.js before Material's bundle (it
+    skips its CDN when `mermaid` is already defined) so diagrams render offline / file:// /
+    on a phone · + source spans for fullscreen · other pages: untouched (3.5 MB)."""
+    if 'class="mermaid"' not in output:
+        return output
+    output = mmd_src(output)
+    import posixpath
+    src = posixpath.relpath(js, posixpath.dirname(page_url) or ".")
+    tag = f'<script src="{src}"></script>\n'
+    m = _BUNDLE.search(output)
+    if m:
+        return output[:m.start()] + tag + output[m.start():]
+    return output.replace("</body>", tag + "</body>", 1)
+
+
+def on_post_page(output, page, config):
+    return mermaid_tag(output, getattr(page, "url", "") or "")
