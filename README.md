@@ -3,91 +3,155 @@
 **A markdown knowledge base you can drive with your keyboard, your phone and a todo board.**
 
 Point it at a folder of plain `.md` files. kbkit builds a browsable HTML site from it,
-serves it locally with in-place editing, and turns your todo files into a board,
-a ranked "what next" pile and a map of everything that is still open.
+serves it locally with in-place editing, gives you a terminal browser with the same keys,
+and turns your todo files into a board, a ranked "what next" pile and a map of everything
+that is still open.
 
-![kbkit demo: board view](docs/screenshot.png)
+![board view of the demo tree](docs/shots/board.png)
 
-## Why
+> **Work in progress — for about three years now.** This is the toolchain I run my own notes,
+> projects and machines on, extracted so others can use it. It changes often; expect sharp
+> edges and renamed flags. Everything in the screenshots is invented demo data.
 
-Static-site tools (MkDocs, Quartz, Obsidian Publish) publish notes. kbkit also runs the
-*work* inside them:
+## The idea
 
-- **One key scheme** — `/` search, `[` `]` jump areas, `e` edit, `h` help — on every page, no mouse.
-- **Todo files are the board.** The sections of a `todo_<area>.md` *are* the status
-  (`🏔️` milestones → `⏳` doing → `👀` review → `🔵` backlog → `✔️` done). No database, no app:
-  move a line, the board moves.
-- **"What next?" in one command.** `kbkit next` ranks open items from the tags on the line
-  (deadlines, impact, size) so you don't have to re-read your lists.
-- **Edit from anywhere on your LAN.** The server edits the md files in place (token-gated),
-  so the site works from a phone browser.
-- **Private by construction.** The build copies only `.md` files and images into a staging
-  folder and never follows a symlink — a link to a private folder cannot leak into the site.
-  Areas listed in `private_areas` show counts only, never text.
+One plain folder of markdown, and a stack of small tools that each add one way of seeing it:
+
+```
+PARA folders  ->  browsefiles  ->  mksite HTML tree  ->  dash / board / map  ->  todo structure
+(the layout)      (terminal)       (browser, phone)      (overview pages)       (status = section)
+```
+
+1. **PARA layout.** *Projects* have an end (`pr/<name>/`), *Areas* don't (`health/`, `home/` …),
+   *Resources* are plain reference folders, the *Archive* is where finished projects go (`pr/.old/`).
+2. **browsefiles** — a curses TUI that walks the tree by area instead of by path: every todo
+   file first, one key to zoom into an area's notes and back out.
+3. **mksite** — the same tree as a static HTML site (MkDocs Material underneath) with a
+   search palette, keyboard navigation and in-place editing through a small local server.
+4. **Overview pages** — generated on every build: a dash, a board and a map of open items.
+5. **Todo structure** — every area and project has one `todo_<code>.md`. Its `##` sections *are*
+   the status columns: `🏔️` milestones → `⏳` doing → `👀` review → `🔵` backlog → `✔️` done.
+   Move a line and the board moves. No database, no app.
+
+## What you can use it for
+
+- **A personal knowledge base** that stays plain files: readable in any editor, diffable in git,
+  synced by whatever you already use.
+- **Your own disaster recovery and machine setup notes.** Runbooks live next to their todos;
+  after a reinstall the notes are files you can read before anything else works, and
+  `kbkit serve` brings the browsable site back in one command.
+- **A home for personal tools.** Each tool is a project folder with notes, a todo file and a
+  decision log (`adr.md`); the board shows what is in flight across all of them.
+
+## Screenshots (invented data)
+
+| | |
+|---|---|
+| ![dash](docs/shots/dash.png) **dash** — what waits on you, what is in flight, milestones | ![map](docs/shots/map.png) **map** — one dot per open item, by area, zoom and drag |
+| ![chart](docs/shots/chart.png) **charts** — interactive over-time bars (day / week / month, drill in); a one-off page built from generated data | ![board](docs/shots/board.png) **board** — ranked pile, backlog hygiene, per-area cards |
+
+The terminal browser on the same demo tree (`kbkit tui`, zoomed into the blog project):
+
+```
+## file [2/8] ##########################################################################
+#   ⇩   todo_bike.md[todo_blog.md] todo_garden.md todo_health.md todo_home.md …
+## page [1/2] [TODO] ###################################################################
+
+# todo — blog
+
+## 🏔️
+- 🏔️  **Launch with five posts** · done = five posts published and linked · ⏰ @0131
+
+## ⏳
+- 🙋 ⭐ write post 2: "Plain markdown beats an app" ⏰ @1218 ⏱90
+- 🤖 build the post template with front matter and a reading time line 🔓2 ⏱25
+
+## 👀
+- 📦 post 1: "Why I keep notes in folders"
+    - [x] 🤖 spell check done
+    - [ ] 🙋 read it aloud once, cut the boring part
+```
+
+## Install
+
+Needs Python 3.11+ and git. The first build creates its own virtualenv with MkDocs Material
+(under the `work` folder from your config, never inside your notes).
+
+```sh
+git clone --recurse-submodules https://github.com/am0ebe/kbkit.git
+cd kbkit
+ln -s "$PWD/bin/kbkit" ~/.local/bin/kbkit       # optional: put the front door on PATH
+```
+
+Already cloned without submodules? `git submodule update --init` fetches browsefiles.
 
 ## Quickstart
 
-Needs Python 3.11+. The first build creates its own virtualenv with MkDocs Material.
-
 ```sh
-git clone <this repo> kbkit && cd kbkit
-bin/kbkit init ~/notes                          # kbkit.toml + a starter tree (never overwrites)
-KBKIT_CONFIG=~/notes/kbkit.toml bin/kbkit serve # build + serve with editing on http://localhost:8020
+kbkit init ~/notes                              # kbkit.toml + a starter tree (never overwrites)
+KBKIT_CONFIG=~/notes/kbkit.toml kbkit serve     # build + serve with editing on http://localhost:8020
+KBKIT_CONFIG=~/notes/kbkit.toml kbkit tui       # the terminal browser
 ```
 
-Try it on the bundled demo first: `KBKIT_CONFIG=demo/kbkit.toml bin/kbkit serve`.
+Try the bundled demo first: `KBKIT_CONFIG=demo/kbkit.toml kbkit serve`.
+Running `kbkit` from inside a folder that holds a `kbkit.toml` needs no `KBKIT_CONFIG`.
 
-## How it is organised
+## How the files are written
 
-The folder layout follows **PARA**: *Projects* have an end (`pr/<name>/`), *Areas* don't
-(`health/`, `home/` …), *Resources* are plain reference folders, and the *Archive* is
-where finished projects go (`pr/.old/`). Set your own areas and projects in `kbkit.toml`
-(see [`kbkit.toml.example`](kbkit.toml.example)).
-
-Every area and project has one todo file. Its section headings are the status columns;
-the leading moji of an item is its owner (`🙋` you · `🤖` an agent · `👤` someone else).
+Set your own areas and projects in `kbkit.toml` (see [`kbkit.toml.example`](kbkit.toml.example)).
+The leading moji of a todo item is its owner (`🙋` you · `🤖` an agent · `👤` someone else).
 Items in `👀` review carry checkboxes: mechanical checks can be ticked by a tool, judgment
-checks wait for you. Decisions go into a per-project `adr.md`.
+checks wait for you. Decisions go into a per-project `adr.md`; open ones show up in your inbox.
 
 The full format — sections, modifiers, tags, review boxes — is in
 **[docs/md-spec.md](docs/md-spec.md)**. Starter files are in [`templates/`](templates/).
 
 ## Commands
 
-`bin/kbkit` is the front door; `bin/kbkit <verb> -h` shows each tool's own help.
+`kbkit` is the front door; `kbkit <verb> -h` shows each tool's own help.
 
 | verb | what |
 |---|---|
+| `init` | new tree: `kbkit.toml` + one folder per area and project |
+| `config` | where every setting came from |
 | `build` | md tree → staged copy → HTML site → link check |
-| `serve` | build, then serve with the edit API |
+| `serve` | build, then serve with search and in-place editing |
+| `tui` | terminal browser by area (browsefiles) |
+| `link` | md file [heading] → site URL |
 | `next` | top 10 open items, ranked |
 | `needs` | what only you can move (review · questions · tests · planning) |
 | `bl` | groom the backlog: sort · next · dups · lint |
 | `tidy` | move fully ticked `👀` items to `✔️` |
-| `dash` | regenerate the overview page |
-| `link` | md file [heading] → site URL |
+| `dash` | print the overview page |
 | `links` | audit internal md links (`--fix` repairs the deterministic ones) |
-| `config` | where every setting came from |
 | `test` | run the test suite |
+| `st` | short status: config · site built? · server up? |
+
+## Private by construction
+
+- The build copies only `.md` files and images into a staging folder and **never follows a
+  symlink** — a link to a private folder cannot leak into the site.
+- Areas listed in `private_areas` show counts only, never item text.
+- The server binds to `127.0.0.1` by default. Editing needs a token (`<work>/edit_token`):
+  a browser on the same machine picks it up by itself; for a phone set `host = "0.0.0.0"`
+  and open the link `bin/mksite --edit-token` prints once. Delete the file to turn editing off.
 
 ## Layout
 
 ```
-bin/        the tools (Python stdlib; MkDocs only inside the build venv)
-site/       mkdocs template, build hook, theme (tokens.css = the re-skin knob), front-end JS/CSS
-docs/       md-spec.md — how to write your md so the board, map and pile work
-templates/  starter todo · notes · ref · adr · index pages
-demo/       an invented PARA tree that uses every feature
-tests/      hermetic tests (fake trees in tmp dirs) · JS tests run under jsdom
+bin/             the tools (Python stdlib; MkDocs only inside the build venv)
+site/            mkdocs template, build hook, theme (tokens.css = the re-skin knob), front-end JS/CSS
+tui/browsefiles  the terminal browser (git submodule, its own repo)
+docs/            md-spec.md — how to write your md so the board, map and pile work · shots/
+templates/       starter todo · notes · ref · adr · index pages
+demo/            an invented PARA tree that uses every feature
+tests/           hermetic tests (fake trees in tmp dirs) · JS tests run under jsdom
 ```
 
-`bin/kbkit test` runs everything. The JS tests need jsdom (`npm i --no-save jsdom` in the
-repo); without it they are skipped and the summary says so.
-
-`kbkit serve` creates an edit token once (`<work>/edit_token`). A browser on the same machine
-picks it up by itself; for a phone, set `host = "0.0.0.0"` and open the link
-`bin/mksite --edit-token` prints. Delete the token file to turn editing off.
+`kbkit test` runs everything. The JS tests need jsdom (`npm i --no-save jsdom` in the repo);
+without it they are skipped and the summary says so.
 
 ## License
 
 MIT — see [LICENSE](LICENSE). Vendored mermaid and plotly.js keep their MIT licenses.
+browsefiles is its own repository.
