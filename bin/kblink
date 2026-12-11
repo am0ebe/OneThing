@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""kblink — md file [+ heading] -> its site url (<url>/path.html#anchor).
+
+Why: you read output on any device -> every file path needs a link that opens in a browser,
+     with the exact anchor mkdocs built -> 1 command, nobody hand-builds urls.
+
+  kblink pr/blog/draft.md                  -> http://localhost:8020/pr/blog/draft.html
+  kblink draft.md "intro"                  -> .../draft.html#intro
+  kblink /abs/path/to/notes/draft.md intro   absolute · root-relative · cwd-relative · bare name (unique) all work
+  kblink draft.md#some-anchor              an anchor as is
+  kblink -l, --line 42 todo_home.md        -> anchor of the heading line 42 sits under
+
+heading = fuzzy (case-insensitive: exact -> starts-with -> contains) over the ids in the BUILT page,
+so the anchor = the one mkdocs really emitted · no built page yet -> slug of the md heading.
+base url: kitconf.url (kbkit.toml `url`, or $KBKIT_URL) · tree: kbkit.toml `root`.
+"""
+# cli_lint: dflt-ok bare run = print this help + exit · writes nothing
+import html
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kitconf  # noqa: E402
+from kbserve import html_url, walk_md  # noqa: E402  (same rules as the server)
+
+ROOT = kitconf.ROOT
+SITE = kitconf.SITE
+BASE = kitconf.URL
+HEAD = re.compile(r'<h([1-6])[^>]*\bid="([^"]+)"[^>]*>(.*?)</h\1>', re.S)
+
+
+def on_site(rel: str, page: str) -> bool:
+    """md = always a page (mksite builds it) · other files only if the site really serves them:
+    mksite stages md + images only -> raw .html / pdf / ... = 404."""
+    return rel.lower().endswith(".md") or (SITE / page).is_file()
+
+
+def norm(s: str) -> str:
+    """lower · tags + headerlink pilcrow out · emoji/punct -> space · squeeze."""
+    s = html.unescape(re.sub(r"<[^>]+>", "", s)).replace("¶", "")
+    return " ".join(re.sub(r"[^\w]+", " ", s.lower()).split())
+
+
+def find_md(arg: str) -> Path:
+    for p in (Path(arg).expanduser(), ROOT / arg):
+        if p.is_file():
+            return p.resolve()
+    name = Path(arg).name
+    hits = [ROOT / r for r in walk_md(ROOT) if Path(r).name == name or r.endswith("/" + arg)]
+    if len(hits) == 1:
+        return hits[0]
+    if not hits:
+        sys.exit(f"no md '{arg}' under {ROOT}")
+    sys.exit("ambiguous — pass more path:\n" + "\n".join(f"   {h.relative_to(ROOT)}" for h in sorted(hits)))
+
+
+def best(heads: list, q: str):
+    """heads = [(id, text)] -> id of the best match of q (None = none).
+    tiers: exact -> starts with q as whole word(s) -> starts-with -> contains q as word(s) -> contains
+    (`seed` -> "Seed (rng seed)" over "seeding plan", whichever comes first)."""
+    n = norm(q)
+    for test in (lambda t: t == n, lambda t: (t + " ").startswith(n + " "), lambda t: t.startswith(n),
+                 lambda t: f" {n} " in f" {t} ", lambda t: n in t):
+        for hid, t in heads:
+            if test(norm(t)):
+                return hid
+    return None
+
+
+def _slug(text: str) -> str:
+    try:
+        from pymdownx.slugs import slugify         # the build venv has it: same slugify as mkdocs.yml
+        return slugify(case="lower")(text, "-")
+    except ImportError:
+        return re.sub(r"[\s-]+", "-", re.sub(r"[^\w\s-]", "", text.lower())).strip("-")
+
+
+def anchor(md: Path, page: str, q: str) -> str:
+    built = SITE / page
+    if built.is_file():
+        heads = [(m.group(2), m.group(3)) for m in HEAD.finditer(built.read_text(encoding="utf-8", errors="replace"))]
+        hid = best(heads, q)
+        if hid:
+            return hid
+        sys.exit(f"no heading ~ '{q}' in {page} · has: " + " · ".join(norm(t)[:30] for _, t in heads[:12]))
+    heads = [(m.group(1), m.group(1)) for m in re.finditer(r"(?m)^#{1,6}\s+(.+?)\s*#*$", md.read_text(encoding="utf-8"))]
+    hit = best(heads, q)                              # tiers across all headings
+    if not hit:
+        sys.exit(f"no heading ~ '{q}' in {md.name}")
+    return _slug(hit)
+
+
+FENCE = re.compile(r"^\s*(```|~~~)")
+HDR = re.compile(r"^#|^\s*(?:[-*+]|\d+\.)\s+#")      # py-markdown: no space needed · `####...` = empty h6 · `- #x` = a h in a li
+SETEXT, NOTPARA = re.compile(r"^(=+|-+)\s*$"), re.compile(r"^\s*$|^\s*([-*+>|#]|\d+[.)])\s|^ {4}|^\s*<")
+
+
+def head_lines(text: str) -> list:
+    """1-based md heading lines, fence-aware, front matter skipped — same rule as mksite's heading scan
+    (n-th md heading = n-th h[id] on the built page)."""
+    lines, out, fence, i0 = text.split("\n"), [], False, 0
+    if lines and lines[0].strip() == "---":
+        i0 = next((j + 1 for j in range(1, len(lines)) if lines[j].strip() in ("---", "...")), 0)
+    for i in range(i0, len(lines)):
+        if FENCE.match(lines[i]):
+            fence = not fence
+        elif not fence and HDR.match(lines[i]):
+            out.append(i + 1)
+        elif not fence and i > i0 and SETEXT.match(lines[i]) and not NOTPARA.match(lines[i - 1]) \
+                and (not out or out[-1] != i):           # `title` + `===` / `---` under a plain line = h1 / h2
+            out.append(i)
+    return out
+
+
+def line_anchor(md: Path, page: str, line: int) -> str:
+    """the heading that line `line` sits under -> its id on the built page ("" = above the 1st heading / no build / count drift)."""
+    hl = head_lines(md.read_text(encoding="utf-8", errors="replace"))
+    k = sum(1 for h in hl if h <= line) - 1
+    built = SITE / page
+    if k < 0 or not built.is_file():
+        return ""
+    ids = [m.group(2) for m in HEAD.finditer(built.read_text(encoding="utf-8", errors="replace"))]
+    return ids[k] if len(ids) == len(hl) else ""    # drift (e.g. a heading in an admonition) -> page top beats a wrong spot
+
+
+def main(argv):
+    if argv[:1] in (["-l"], ["--line"]) and len(argv) == 3 and argv[1].isdigit():
+        md = find_md(argv[2])
+        try:
+            page = html_url(md.relative_to(ROOT).as_posix())
+        except ValueError:
+            sys.exit(f"{md} is not under {ROOT} (not on the site)")
+        frag = line_anchor(md, page, int(argv[1]))
+        print(f"{BASE}/{page}" + (f"#{frag}" if frag else ""))
+        return
+    if not argv or argv[0] in ("-h", "--help") or len(argv) > 2:
+        sys.exit(__doc__)
+    arg, q = argv[0], (argv[1] if len(argv) > 1 else "")
+    if "#" in arg and not q:
+        arg, raw = arg.split("#", 1)
+    else:
+        raw = ""
+    md = find_md(arg)
+    try:
+        rel = md.relative_to(ROOT).as_posix()
+    except ValueError:
+        sys.exit(f"{md} is not under {ROOT} (not on the site)")
+    page = html_url(rel) if rel.lower().endswith(".md") else rel
+    if not on_site(rel, page):
+        sys.exit(f"{rel} not on the site (mksite publishes md + images only) -> use the path: {md}")
+    frag = raw or (anchor(md, page, q) if q and rel.lower().endswith(".md") else "")
+    print(f"{BASE}/{page}" + (f"#{frag}" if frag else ""))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

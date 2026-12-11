@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""test_kbserve.py — hermetic tests for kbserve (the server behind `mksite --static`).
+
+Builds a throwaway md tree + site/ in a tmp dir (incl. symlinks escaping to a fake outside
+folder), starts the real server on a free port, and drives the api over http:
+path firewall · token gate · save + 409 on a changed file · grep · capture · host guard.
+Touches nothing outside the tmp dir. Run: python3 tests/test_kbserve.py
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+TMP = Path(tempfile.mkdtemp(prefix="kbserve-test-"))
+(TMP / "kbkit.toml").write_text('serve_names = ["notes.lan"]\nurl = "http://wiki.example:8020"\n'
+                                '[areas]\nhome = "🏠"\nlearn = "🎓"\n')
+os.environ.update(KBKIT_CONFIG=str(TMP / "kbkit.toml"), KBKIT_ROOT=str(TMP / "root"), KBKIT_WORK=str(TMP / "work"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
+import kbserve  # noqa: E402
+
+PASS = FAIL = 0
+
+
+def check(cond, msg):
+    global PASS, FAIL
+    if cond:
+        PASS += 1
+        print(f"  ✔ {msg}")
+    else:
+        FAIL += 1
+        print(f"  ✗ FAIL {msg}")
+
+
+def req(base, path, data=None, token=None, method=None, headers=None):
+    h = {"Content-Type": "application/json", **(headers or {})}
+    if token is not None:
+        h["X-KB-Token"] = token
+    r = urllib.request.Request(base + path, data=json.dumps(data).encode() if data is not None else None,
+                               headers=h, method=method)
+    try:
+        with urllib.request.urlopen(r, timeout=5) as resp:
+            body = resp.read()
+            return resp.status, (json.loads(body) if path.startswith("/api/") else body)
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def main():
+    tmp = TMP
+    go, site, outside = tmp / "root", tmp / "site", tmp / "outside"
+    for d in (go / "home" / "ml", go / ".conf", go / "home" / "venv", site, outside):
+        d.mkdir(parents=True)
+    (go / "home" / "notes_home.md").write_text("# home\n- rag pipe notes\n- other\n")
+    (go / "home" / "ml" / "rag.md").write_text("# RAG\nbi-encoder -> top 50 chunks\nRAG pipe again\n")
+    (go / ".conf" / "week.md").write_text("# week\nrag pipe hidden\n")
+    (go / "home" / "venv" / "x.md").write_text("rag pipe in venv\n")
+    (go / "inbox.md").write_text("- old line\n")
+    (outside / "secret.md").write_text("PII rag pipe\n")
+    os.symlink(outside, go / "home" / "linked")                    # escaping dir symlink
+    os.symlink(outside / "secret.md", go / "home" / "link.md")      # escaping file symlink
+    (site / "index.html").write_text("<h1>home</h1>")
+    tokf = tmp / "tok"
+    tokf.write_text("s3cret\n")
+
+    app = kbserve.App(site, go, tokf, None)
+    sock = socket.socket(); sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]; sock.close()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), kbserve.make_handler(app))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{port}"
+
+    print("[static + ping]")
+    st, body = req(base, "/index.html")
+    check(st == 200 and b"home" in body, "serves the built tree")
+    st, j = req(base, "/api/ping")
+    check(st == 200 and j["edit"] is True and j["rag"] is False, "ping: edit on (token file present) · no meaning search")
+    check(j.get("token") == "s3cret", "ping: same-machine client gets the token (browser storage wiped -> auto re-store)")
+    for hdr in ("X-Forwarded-For", "Forwarded"):
+        st, j = req(base, "/api/ping", headers={hdr: "203.0.113.9"})
+        check("token" not in j and j["edit"] is True, f"ping: proxied ({hdr}) -> no token")
+    for host in ("evil.example", "evil.example:8020", "notes.lan.evil.example"):
+        st, j = req(base, "/api/ping", headers={"Host": host})
+        check("token" not in j and j.get("edit") is True, f"ping: Host {host} (DNS rebinding) -> no token, still a ping")
+    for host in ("notes.lan", "wiki.example:8020", "localhost:8020"):
+        st, j = req(base, "/api/ping", headers={"Host": host})
+        check(j.get("token") == "s3cret", f"ping: Host {host} (configured name) -> token")
+    ok_h = kbserve.host_ok
+    check(all(ok_h(h) for h in ("localhost", "localhost:8020", "127.0.0.1:8020", "[::1]:8020", "notes.lan", "wiki.example:8020")),
+          "host ok: localhost · loopback ip · v6 · serve_names · host of url")
+    check(not any(ok_h(h) for h in ("", "evil.example", "8.8.8.8:8020", "lan")), "host refused: empty · other names · foreign ip")
+    check(kbserve.is_own_addr("127.0.0.1") and kbserve.is_own_addr("::ffff:127.0.0.1"), "own addr: loopback (+ v4-mapped)")
+    check(not kbserve.is_own_addr("8.8.8.8") and not kbserve.is_own_addr("192.0.2.7"), "own addr: foreign IPs refused")
+    st, j = req(base, "/api/rag?q=anything")
+    check(st == 503, "rag: not part of the kit -> 503")
+
+    print("\n[path firewall]")
+    for bad in ["home/link.md", "home/linked/secret.md", "../outside/secret.md", "/etc/passwd", ".conf/week.md",
+                "home/venv/x.md", "home/notes_home.txt", "home/missing.md", "home/../../outside/secret.md"]:
+        check(kbserve.safe_md(go, bad) is None, f"refused: {bad}")
+    check(kbserve.safe_md(go, "home/ml/rag.md") is not None, "allowed: home/ml/rag.md")
+
+    print("\n[token gate]")
+    st, _ = req(base, "/api/src?p=home/ml/rag.md")
+    check(st == 401, "src without token -> 401")
+    st, _ = req(base, "/api/src?p=home/ml/rag.md", token="wrong")
+    check(st == 401, "src with wrong token -> 401")
+    st, _ = req(base, "/api/save", {"p": "home/ml/rag.md", "text": "x", "mtime": "0"}, token="")
+    check(st == 401, "save without token -> 401")
+    st, j = req(base, "/api/src?p=home/link.md", token="s3cret")
+    check(st == 404, "src through a symlink -> 404 even with token")
+
+    print("\n[save · conflict]")
+    st, j = req(base, "/api/src?p=home/ml/rag.md", token="s3cret")
+    check(st == 200 and j["text"].startswith("# RAG"), "src returns the raw md")
+    new = j["text"] + "- added from the browser\n"
+    st, s = req(base, "/api/save", {"p": "home/ml/rag.md", "text": new, "mtime": j["mtime"]}, token="s3cret")
+    check(st == 200 and (go / "home/ml/rag.md").read_text() == new, "save writes the md")
+    check(not list((go / "home" / "ml").glob(".*kbsave~")), "no temp file left behind")
+    check(app.builder.want.is_set(), "save requests a rebuild")
+    time.sleep(0.01)
+    (go / "home/ml/rag.md").write_text(new + "- edited elsewhere (sync tool)\n")   # changed underneath
+    st, c = req(base, "/api/save", {"p": "home/ml/rag.md", "text": new + "- mine\n", "mtime": s["mtime"]}, token="s3cret")
+    check(st == 409 and "elsewhere" in c["text"], "stale mtime -> 409 with the disk version")
+    check("mine" not in (go / "home/ml/rag.md").read_text(), "409 left the file untouched")
+    st, _ = req(base, "/api/save", {"p": "home/link.md", "text": "pwn", "mtime": "0"}, token="s3cret")
+    check(st == 404 and "pwn" not in (outside / "secret.md").read_text(), "save through a symlink refused (outside folder safe)")
+    app.builder.building, b0 = True, app.builder.build      # a build is mid-flight (staged the old text)
+    st, j = req(base, "/api/src?p=home/ml/rag.md", token="s3cret")
+    st, s = req(base, "/api/save", {"p": "home/ml/rag.md", "text": j["text"], "mtime": j["mtime"]}, token="s3cret")
+    app.builder.building = False
+    check(st == 200 and s["build"] == b0 + 1, "save mid-build -> client waits past the in-flight build (no stale reload)")
+
+    print("\n[capture · concurrent]")
+    import concurrent.futures as cf
+    base_sc = (go / "inbox.md").read_text()
+    with cf.ThreadPoolExecutor(8) as ex:
+        list(ex.map(lambda i: req(base, "/api/capture", {"text": f"burst {i}"}, token="s3cret"), range(16)))
+    sc = (go / "inbox.md").read_text()
+    check(all(f"- burst {i}\n" in sc for i in range(16)), "16 parallel captures -> none lost")
+    (go / "inbox.md").write_text(base_sc)
+
+    print("\n[grep]")
+    st, j = req(base, "/api/grep?q=RAG%20pipe")
+    srcs = {h["s"] for h in j["hits"]}
+    check(st == 200 and {"home/ml/rag.md", "home/notes_home.md"} <= srcs, "grep: all tokens on 1 line, case-insensitive")
+    check(not srcs & {".conf/week.md", "home/venv/x.md", "home/link.md", "home/linked/secret.md"},
+          "grep skips dot-dirs, venv + symlinks (nothing outside the tree)")
+    check(any(h["u"] == "home/ml/rag.html" and h["n"] == 3 for h in j["hits"]), "hit carries html url + line no")
+    st, j = req(base, "/api/grep?q=rag&under=home/ml")
+    check(j["hits"] and all(h["s"].startswith("home/ml/") for h in j["hits"]), "grep: `under` = area scope")
+
+    print("\n[capture]")
+    st, _ = req(base, "/api/capture", {"text": "idea from the phone\nsecond line"}, token="s3cret")
+    sc = (go / "inbox.md").read_text()
+    check(st == 200 and sc == "- old line\n- idea from the phone\n    second line\n", "capture appends a bullet to inbox.md")
+    st, _ = req(base, "/api/capture", {"text": "x"})
+    check(st == 401, "capture without token -> 401")
+    (go / "inbox.md").write_text("- last line, no newline")              # some editors save without the final \n
+    st, j = req(base, "/api/capture", {"text": "next"}, token="s3cret")
+    check(st == 200 and (go / "inbox.md").read_text() == "- last line, no newline\n- next\n", "capture always starts on a new line")
+    for bad in ("home/ml/rag.md", "../x.md", "notes.md"):
+        st, _ = req(base, "/api/capture", {"text": "x", "to": bad}, token="s3cret")
+        check(st == 400, f"capture target outside the inbox shortlist refused: {bad}")
+
+    print("\n[edit off]")
+    tokf.unlink()
+    st, j = req(base, "/api/ping")
+    check(j["edit"] is False and "token" not in j, "no token file -> edit off (live, no restart)")
+    st, _ = req(base, "/api/save", {"p": "home/ml/rag.md", "text": "x", "mtime": "0"}, token="")
+    check(st == 401, "... and save refused")
+
+    print("\n[watcher]")
+    b = kbserve.Builder(go, None)
+    snap = b.scan()
+    (go / "home" / "new.md").write_text("# new\n")
+    check(b.scan() != snap, "watcher sees a new md (another editor -> rebuild)")
+    (go / "home" / "venv" / "y.md").write_text("x")
+    snap = b.scan(); (go / "home" / "venv" / "z.md").write_text("x")
+    check(b.scan() == snap, "... but not venv noise")
+
+    print("\n[watcher settle]")
+    b = kbserve.Builder(go, None, max_wait=60)
+    md = go / "home" / "burst.md"
+    check(b.tick(0) is False, "clean tree -> no build")
+    md.write_text("1"); check(b.tick(10) is False, "1st sight of a change -> wait 1 poll")
+    md.write_text("22"); check(b.tick(20) is False, "still changing -> wait")
+    check(b.tick(30) is True, "quiet for 1 poll -> build")
+    b.snap = b.scan()                                 # = what _run does at build start
+    check(b.tick(40) is False, "built state -> no rebuild")
+    for i, t in enumerate(range(50, 120, 10)):        # autosave every poll, never quiet
+        md.write_text("x" * (i + 3))
+        hit = b.tick(t)
+        if hit:
+            break
+    check(hit and t == 110, f"never quiet -> builds anyway at max_wait (t={t})")
+    b.building = True
+    md.write_text("during build")
+    check(b.tick(200) is False, "no tick decision while building")
+
+    print("\n[post hook]")
+    mark = tmp / "post.ran"
+    b = kbserve.Builder(go, ["true"], debounce=0.05, poll=3600, post=["touch", str(mark)])
+    b.start(); b.request()
+    for _ in range(100):
+        if mark.exists():
+            break
+        time.sleep(0.05)
+    check(mark.exists() and b.build == 1, "post cmd runs after a build")
+
+    print("\n[vendored copies · urls]")
+    (go / "pr" / "tool").mkdir(parents=True)
+    (go / "pr" / "tool" / ".git").mkdir()
+    (go / "pr" / "app" / "tool").mkdir(parents=True)
+    (go / "pr" / "app" / "tool" / "copy.md").write_text("# vendored copy\n")
+    check(kbserve.vendored(go, "pr/app/tool/copy.md") and not kbserve.vendored(go, "pr/tool/x.md"),
+          "a copy of a kit that is its own repo is skipped, the original is not")
+    check("pr/app/tool/copy.md" not in set(kbserve.walk_md(go)), "walk_md skips the vendored copy")
+    check(kbserve.html_url("a/b.md") == "a/b.html" and kbserve.html_url("a/README.md") == "a/index.html"
+          and kbserve.html_url("README.md") == "index.html", "html_url: md -> html · README -> index")
+
+    srv.shutdown()
+    shutil.rmtree(tmp, ignore_errors=True)
+    print(f"\n{'=' * 40}\n{PASS} passed, {FAIL} failed")
+    return 1 if FAIL else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

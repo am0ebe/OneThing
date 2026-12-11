@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# needs — 📥 what waits on you · = mkdeck --needs · `needs --help`
+# Why: you are the bottleneck -> 1 view of only what nobody else can do, by area, with a jump per row
+#   needs               # terminal view
+#   needs 🫴            # only 1 kind (🫴 💬 🧪 🧠)
+#   needs -w, --wip     # ⏳ every item in flight
+exec "$(dirname "$(readlink -f "$0")")/mkdeck" --needs "$@"

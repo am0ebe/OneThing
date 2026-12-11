@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""mkdeck — the 📊 dash page, built from the todos. Never hand-edit the output.
+
+Why: 1 overview page of what is on your plate, built from the todos so it can't rot.
+What: dash md (tiles -> board · doing per area · finite projects) · logic = deck_lib.py
+      private areas (kbkit.toml `private_areas`) = counts only, no text
+
+  mkdeck                  print the dash page md to stdout
+  mkdeck -o, --out FILE   write it to FILE instead (e.g. into a folder you sync)
+  mkdeck -g, --root DIR   another md tree (default: kbkit.toml root)
+  needs  (= mkdeck -n, --needs)   📥 inbox in the terminal · `needs --help`
+
+Owner: the leading moji run of an item is its owner. In project boards only items you own
+(kbkit.toml `owner`) and the review column count as yours; life areas count every ⏳ / ‼️ item.
+‼️ = "more important" modifier on a 🔵 line · committed = top of 🔵.
+"""
+# cli_lint: dflt-ok bare run = print the dash page (writes nothing unless -o is given)
+NEEDS_DOC = """needs — 📥 what waits on you, 1 page
+
+Why: you are the bottleneck -> see only what nobody else can do, by area, with a jump per row
+What: 🫴 accept (built, you judge it done · moji = tags.ACCEPT) · 💬 Q (waits on a person)
+      🧪 device test (hands-on) · 🧠 plan (vague -> needs a planning session)
+      -> tiles (counts) -> per area -> 1 line per item + url (lands on the line)
+
+  needs               terminal view
+  needs 🫴            only 1 kind (🫴 💬 🧪 🧠 · `needs 👀` = alias for 🫴)
+  needs -s, --stdout  print the md page
+
+sibling views, same look: per area counts -> 1 line per item + url · any owner, not only you:
+  needs -w, --wip     ⏳ every item in flight            (board#v=wip)
+  needs -e, --eval    👀 every eval item + ☑ ticks      (needs 👀 = only the ones waiting on you)
+  needs -m, --ms      🏔️ every milestone
+  needs -b, --bl      🔵 backlog, top 5/area + "+N"     (order = file order: top of 🔵 = committed)
+  private areas = counts only everywhere
+"""
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import kitconf  # noqa: E402
+from deck_lib import KB_URL, KIND_ALIAS, NEEDS, VIEWS, render_dash, render_needs, render_view  # noqa: E402
+
+VIEW_SHORT = {"wip": "-w", "eval": "-e", "ms": "-m", "bl": "-b"}   # -w, --wip · -e, --eval · -m, --ms · -b, --bl
+
+
+def _arg(a, *names):
+    i = next((i for i, x in enumerate(a) if x in names), None)
+    return a[i + 1] if i is not None and i + 1 < len(a) else None
+
+
+def main():
+    a = sys.argv[1:]
+    root = pathlib.Path(_arg(a, "-g", "--root") or kitconf.ROOT)
+    stdout = any(x in ("-s", "--stdout") for x in a)
+    if any(x in ("-n", "--needs") for x in a):
+        if "-h" in a or "--help" in a:
+            sys.exit(NEEDS_DOC)
+        view = next((k for k in VIEWS if f"--{k}" in a or VIEW_SHORT.get(k) in a), None)
+        if view:
+            md, tw, _ = render_view(root, view)
+            print(md if stdout else tw + f"\n\n-> {KB_URL}/board.html#v={view}")
+            return
+        only = next((KIND_ALIAS.get(x, x) for x in a if KIND_ALIAS.get(x, x) in [k for k, _ in NEEDS]), None)
+        md, tw, _ = render_needs(root, only)
+        print(md if stdout else tw + f"\n\n-> {KB_URL}/board.html#v=needs")
+        return
+    if "-h" in a or "--help" in a:
+        sys.exit(__doc__)
+    page = render_dash(root) + "\n"
+    out = _arg(a, "-o", "--out")
+    if out:
+        pathlib.Path(out).write_text(page, encoding="utf-8")
+        print(f"📊 dash ✔️ -> {out}")
+    else:
+        sys.stdout.write(page)
+
+
+if __name__ == "__main__":
+    main()
