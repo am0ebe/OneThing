@@ -1,0 +1,31 @@
+# kbkit.toml — copy to your notes folder (or ~/.config/kbkit/kbkit.toml) and edit.
+# Relative paths are relative to this file.
+
+root  = "."                  # your markdown tree
+work  = "~/.cache/kbkit"     # stage + built site + venv + edit token (never inside root)
+title = "My notes"
+author = ""
+
+host = "127.0.0.1"           # 0.0.0.0 = reachable from your LAN (phone) — the edit API stays token-gated
+port = 8020
+url  = ""                    # base url tools print in links · "" = http://localhost:<port>
+
+owner  = "🙋"                # leading moji = "only I can do this" -> needs inbox
+others = ["🤖", "👤"]        # agent · another person
+
+projects_dir = "pr"          # finite projects: <root>/pr/<name>/
+archive_dir  = "pr/.old"     # finished projects, off the site
+private_areas = []           # e.g. ["health"]: counts only, item text never reaches a page
+html_publish  = []           # e.g. ["pr/*/proto"]: raw html published as-is
+
+# Areas = ongoing responsibilities, one top-level folder each. Order = tab order.
+[areas]
+home   = { emoji = "🏠", label = "home · admin" }
+health = { emoji = "🏋️", label = "body · movement" }
+learn  = { emoji = "🎓", label = "learning · reading" }
+
+# Projects = finite, under <projects_dir>/<name>/. parked = on ice (one ❄️ tab).
+[projects]
+garden = { emoji = "🌱", label = "balcony garden" }
+blog   = { emoji = "✍️", label = "personal blog" }
+bike   = { emoji = "🚲", label = "bike rebuild", parked = true }
