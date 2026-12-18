@@ -37,6 +37,8 @@ if os.environ.get("KBKIT_E2E") != "1":
 uv = shutil.which("uv")
 if not uv:
     skip("uv not on PATH")
+if not (REPO / "pyproject.toml").is_file():
+    skip("not a git clone: run it from the repository, the installed copy can't reinstall itself")
 if not (REPO / "tui/browsefiles/bin/browsefiles.py").is_file():
     skip("browsefiles submodule not checked out: git submodule update --init")
 

@@ -91,7 +91,7 @@ Or run it straight from the clone without installing: `bin/kbkit` (symlink it in
 `~/.local/bin` if you like). Already cloned without submodules? `git submodule update --init`
 fetches browsefiles. After a `git pull`, `uv tool install --reinstall .` picks up the changes.
 
-`KBKIT_E2E=1 kbkit test` adds an end-to-end check of exactly this: a throwaway home folder,
+From a clone, `KBKIT_E2E=1 bin/kbkit test` adds an end-to-end check of exactly this: a throwaway home folder,
 `uv tool install`, `kbkit init`, `build` and `serve`, then the pages must answer.
 
 ## Quickstart
