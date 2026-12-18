@@ -18,7 +18,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.1"
+VERSION = "0.2.0"                 # keep = pyproject.toml [project] version
 BIN = Path(__file__).resolve().parent
 REPO = BIN.parent
 
@@ -267,7 +267,7 @@ def cmd_test(args):
         print("no tests found")
         return 1
     node = _node_ok() if any(p.suffix == ".mjs" for p in files) else False
-    env = {k: v for k, v in os.environ.items() if not k.startswith("KBKIT_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("KBKIT_") or k == "KBKIT_E2E"}
     bad = skipped = 0
     for p in files:
         if p.suffix == ".mjs":
@@ -283,12 +283,16 @@ def cmd_test(args):
             rc, tail = r.returncode, (r.stdout + r.stderr).strip().splitlines()[-1:] or [""]
         except subprocess.TimeoutExpired:
             rc, tail = 1, ["timeout"]
-        if rc == 0:
+        if rc == 0 and tail[0].startswith("~ ") and "skipped" in tail[0]:
+            print(f"⚠️ {p.name} {tail[0][2:][:100]}")
+            skipped += 1
+        elif rc == 0:
             print(f"✔️ {p.name}")
         else:
             bad += 1
             print(f"❌ {p.name} (rc {rc}) {tail[0][:100]}")
-    note = f" · ⚠️ {skipped} skipped: `npm i --no-save jsdom` in the repo, or set NODE_PATH" if skipped else ""
+    note = (f" · ⚠️ {skipped} skipped (jsdom: `npm i --no-save jsdom` or NODE_PATH · install e2e: KBKIT_E2E=1)"
+            if skipped else "")
     print(f"\n{'❌ ' + str(bad) + ' failed' if bad else '✔️ all pass'}{note}")
     return 1 if bad else 0
 

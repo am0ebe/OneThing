@@ -84,10 +84,15 @@ Needs Python 3.11+ and git. The first build creates its own virtualenv with MkDo
 ```sh
 git clone --recurse-submodules https://github.com/am0ebe/kbkit.git
 cd kbkit
-ln -s "$PWD/bin/kbkit" ~/.local/bin/kbkit       # optional: put the front door on PATH
+uv tool install .                               # `kbkit` on PATH (or: pipx install .)
 ```
 
-Already cloned without submodules? `git submodule update --init` fetches browsefiles.
+Or run it straight from the clone without installing: `bin/kbkit` (symlink it into
+`~/.local/bin` if you like). Already cloned without submodules? `git submodule update --init`
+fetches browsefiles. After a `git pull`, `uv tool install --reinstall .` picks up the changes.
+
+`KBKIT_E2E=1 kbkit test` adds an end-to-end check of exactly this: a throwaway home folder,
+`uv tool install`, `kbkit init`, `build` and `serve`, then the pages must answer.
 
 ## Quickstart
 

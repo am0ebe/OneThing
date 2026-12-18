@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kbkit"
+version = "0.2.0"
+description = "A markdown knowledge base you drive with your keyboard, your phone and a todo board."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "am0ebe" }]
+dependencies = []          # stdlib only · mksite builds its own MkDocs venv under `work` on first run
+
+[project.urls]
+Source = "https://github.com/am0ebe/kbkit"
+
+[project.scripts]
+kbkit = "kbkit_cli:main"
+
+# The tools stay plain scripts in bin/ (run from a clone just as well). The wheel carries the
+# whole kit as package data and `kbkit` execs bin/kbkit from there.
+[tool.hatch.build.targets.wheel]
+packages = ["src/kbkit_cli"]
+exclude = ["**/__pycache__", "**/*.pyc"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"bin" = "kbkit_cli/kit/bin"
+"site" = "kbkit_cli/kit/site"
+"templates" = "kbkit_cli/kit/templates"
+"docs/md-spec.md" = "kbkit_cli/kit/docs/md-spec.md"
+"demo" = "kbkit_cli/kit/demo"
+"tests" = "kbkit_cli/kit/tests"
+"kbkit.toml.example" = "kbkit_cli/kit/kbkit.toml.example"
+"tui/browsefiles/bin/browsefiles.py" = "kbkit_cli/kit/tui/browsefiles/bin/browsefiles.py"
+"tui/browsefiles/README.md" = "kbkit_cli/kit/tui/browsefiles/README.md"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["**/__pycache__", "docs/shots"]

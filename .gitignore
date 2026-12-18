@@ -3,3 +3,5 @@ __pycache__/
 /site/.cache/
 node_modules/
 /kbkit.toml
+dist/
+*.egg-info/
