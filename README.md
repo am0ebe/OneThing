@@ -33,6 +33,9 @@ PARA folders  ->  browsefiles  ->  mksite HTML tree  ->  dash / board / map  -> 
    the status columns: `🏔️` milestones → `⏳` doing → `👀` review → `🔵` backlog → `✔️` done.
    Move a line and the board moves. No database, no app.
 
+How the layers fit together, and how the tools grew out of each other:
+**[ARCHITECTURE.md](ARCHITECTURE.md)**.
+
 ## What you can use it for
 
 - **A personal knowledge base** that stays plain files: readable in any editor, diffable in git,

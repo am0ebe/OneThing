@@ -1,0 +1,147 @@
+# Architecture
+
+kbkit is a stack of small tools around one folder of plain markdown. Nothing is stored
+anywhere else: every page, board and list is computed from the `.md` files, and every
+edit — from an editor, the browser or the terminal browser — lands back in those files.
+
+This page explains the layers, how the pieces grew out of each other, and where each one
+lives in the repository. The todo format itself is in [docs/md-spec.md](docs/md-spec.md).
+
+## The layers
+
+| layer | what it is | lives in | you touch it by |
+|---|---|---|---|
+| **content** | a PARA folder tree of `.md` files: areas, projects, todo files, notes, decision logs | your notes folder (`root` in `kbkit.toml`) | any text editor |
+| **sync** | copies the tree between your devices (phone gets the markdown only) | outside kbkit — Syncthing or any file sync | set up once |
+| **history** | one git repository per project (and one for the tree itself, if you like) | your notes folder | `git` |
+| **config** | areas, projects, owner marks, host, port, private areas | `kbkit.toml` → `bin/kitconf.py` → `bin/tags.py` | editing `kbkit.toml` |
+| **build** | md tree → staging copy → static HTML site with search, then a link check | `bin/mksite` · `site/` (MkDocs Material template, build hook, theme, front-end JS) | `kbkit build` |
+| **serve** | static file server plus a small edit API, guarded by a token and a bind address | `bin/kbserve.py` · `bin/kbitems.py` | `kbkit serve` |
+| **edit** | three ways in: the file in your editor · in-place edit in the browser · `e` in the terminal browser | editor · `site/assets/kb_edit.js` · browsefiles | — |
+| **views** | generated pages: dash, board, map; terminal lists: pile, needs | `bin/kbpages.py` · `bin/deck_lib.py` · `bin/pile.py` · `bin/mkdeck` | browser · `kbkit next` · `kbkit needs` |
+| **tools** | todo hygiene and checks: backlog sort and lint, tidy finished reviews, link audit, page links | `bin/bltool` · `bin/todo_tidy` · `bin/chklinks.py` · `bin/kblink` | `kbkit bl` · `kbkit tidy` · `kbkit links` · `kbkit link` |
+| **terminal** | browsefiles, a curses browser that walks the tree by area | `tui/browsefiles` (its own repository, pinned as a submodule) | `kbkit tui` |
+
+One parser reads every todo file (`bin/todo_md.py`), and one module holds every symbol
+(`bin/tags.py`). Change a section emoji there and the site, the board, the pile and the
+tests follow.
+
+## How it grew
+
+Each tool started as a new way to look at the same folder, and each one kept the keys of
+the one before it, so moving between them costs no relearning.
+
+```mermaid
+flowchart LR
+  para["PARA folders<br/>plain .md tree"]
+  bf["browsefiles<br/>terminal browser"]
+  site["mksite<br/>HTML tree"]
+  srv["kbserve<br/>edit in place"]
+  views["board · map · pile<br/>generated views"]
+
+  para -- "walk by area, not by path" --> bf
+  bf -- "same keys: ← → file · / find · e editor" --> site
+  site -- "same page, now writable: double-tap · e · &lt; capture" --> srv
+  srv -- "todo sections become columns" --> views
+  views -. "every change is a line in an .md file" .-> para
+```
+
+1. **PARA folders.** Areas never finish, projects do. One todo file per area or project,
+   and its `##` sections are the status columns.
+2. **browsefiles** — a terminal browser that lists every todo file first and zooms into an
+   area's notes with the arrow keys.
+3. **mksite** — the same tree as a static site, for the phone and for reading. It kept the
+   terminal's keys: arrows move between files, `/` searches, `e` opens the source.
+4. **kbserve** — once the pages existed, editing them in place was the obvious next step:
+   a small server that patches one line of markdown at a time and refuses stale edits.
+5. **board · map · pile** — because the todo files already had a fixed structure, the server
+   could compute views from them: what waits on you, what is in flight, what to do next.
+
+## Build pipeline
+
+```mermaid
+flowchart LR
+  tree["md tree<br/>(root)"] -->|"copy *.md + images<br/>never follow symlinks"| stage["stage<br/>(work dir)"]
+  stage -->|"generate home, board,<br/>map, dash, search index"| stage
+  stage -->|"mkdocs build"| html["site/"]
+  html -->|"check md + html links"| report["broken-links.md"]
+  html --> kbserve["kbserve<br/>static + /api/*"]
+  kbserve -->|"patch one line"| tree
+```
+
+- **Staging firewall.** The build never reads your tree directly. It copies `.md` files and
+  images into a staging folder under `work`, skips dot-folders, virtualenvs and the archive,
+  and never follows a symlink. Areas listed in `private_areas` reach the views as counts only.
+- **Generated pages** (board, map, dash) are written into the stage, never into your tree, so
+  a rebuild cannot loop and your folder stays hand-written.
+- **The write path** goes the other way: the browser sends "change this line", `kbitems`
+  checks the line still has the same content (else HTTP 409, reload), patches the file and
+  journals the change for undo. Then the site rebuilds.
+
+## Serve and security
+
+- Binds to `127.0.0.1` unless you set `host` in `kbkit.toml`.
+- Reading is open to whoever can reach the port; **editing needs a token** stored in
+  `<work>/edit_token`. A browser on the same machine picks it up by itself; another device
+  gets it once through a link. Delete the file and editing is off.
+- The token is only re-handed to a browser on the same machine that reaches the server by a
+  known name (localhost, its own address, or a name in `serve_names`), so a web page that
+  re-points its DNS at your machine cannot read it.
+- For a phone away from home, put the machine on a private network (a VPN such as
+  WireGuard or Tailscale) instead of opening the port to the internet.
+
+## Repository map
+
+```
+bin/kbkit           front door: kbkit <verb> runs the matching tool
+bin/kitconf.py      reads kbkit.toml (the only place your layout lives)
+bin/tags.py         every symbol: sections, modifiers, owner marks
+bin/todo_md.py      the one todo parser: sections, items, spans
+bin/mksite          build: stage -> mkdocs -> verify
+bin/kbserve.py      serve + edit API (token, Host check, atomic writes)
+bin/kbitems.py      one-bullet patches: edit, note, tick, move, delete, undo
+bin/deck_lib.py     scan + gather + render, shared by pages and CLIs
+bin/kbpages.py      board, map and dash pages, written into the stage
+bin/pile.py         the ranked "what next" list
+bin/bltool          backlog: sort, next, dups, lint
+bin/todo_tidy       move fully ticked review items to done
+bin/chklinks.py     md link audit and deterministic fixes
+bin/kblink          md file [+ heading] -> site URL
+site/               mkdocs template, build hook, theme, front-end JS and CSS
+tui/browsefiles     terminal browser (submodule, standalone repository)
+```
+
+## Timeline
+
+From the git history of the two repositories the kit was extracted from: the knowledge-base
+tooling and browsefiles. Dates are first appearance in git; counts are commits per month.
+
+| date | step |
+|---|---|
+| 2026-04-26 | knowledge-base tooling repository starts |
+| 2026-04-28 | browsefiles: first commit, arrow-key navigation and zoom by area |
+| 2026-05-29 | one symbol table (`tags.py`) for every tool |
+| 2026-06-15 | mksite: the tree as an HTML site, with the terminal's keys |
+| 2026-10-31 | kbserve: in-place editing from the browser |
+| 2026-11-02 | project scaffolding (new project = todo + notes + ref in one command) |
+| 2026-11-16 | dash: generated overview page |
+| 2026-11-21 | board: needs, doing, review, milestones and backlog per area |
+| 2026-11-27 | map and pile: one dot per open item; one ranked list |
+| 2026-11-28 | edit any bullet from the map or any page (one-line patches, undo) |
+| 2026-11-29 | one shared todo parser |
+| 2026-12-11 | kbkit: extracted, generalized, demo tree, fresh history |
+
+Commits per month:
+
+| month | knowledge-base tooling | browsefiles |
+|---|---:|---:|
+| 2026-04 | 8 | 17 |
+| 2026-05 | 41 | 5 |
+| 2026-06 | 43 | 36 |
+| 2026-07 | 16 | 3 |
+| 2026-08 | 3 | 0 |
+| 2026-09 | 1 | 0 |
+| 2026-10 | 7 | 1 |
+| 2026-11 | 333 | 24 |
+| 2026-12 | 105 | 1 |
+| **total** | **557** | **87** |
