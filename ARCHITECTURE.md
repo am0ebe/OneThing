@@ -12,7 +12,7 @@ lives in the repository. The todo format itself is in [docs/md-spec.md](docs/md-
 | layer | what it is | lives in | you touch it by |
 |---|---|---|---|
 | **content** | a PARA folder tree of `.md` files: areas, projects, todo files, notes, decision logs | your notes folder (`root` in `kbkit.toml`) | any text editor |
-| **sync** | copies the tree between your devices (phone gets the markdown only) | outside kbkit — Syncthing or any file sync | set up once |
+| **sync** | copies the tree between your devices (phone gets the markdown only) | outside kbkit — any peer-to-peer or cloud file sync | set up once |
 | **history** | one git repository per project (and one for the tree itself, if you like) | your notes folder | `git` |
 | **config** | areas, projects, owner marks, host, port, private areas | `kbkit.toml` → `bin/kitconf.py` → `bin/tags.py` | editing `kbkit.toml` |
 | **build** | md tree → staging copy → static HTML site with search, then a link check | `bin/mksite` · `site/` (MkDocs Material template, build hook, theme, front-end JS) | `kbkit build` |
@@ -88,7 +88,7 @@ flowchart LR
   known name (localhost, its own address, or a name in `serve_names`), so a web page that
   re-points its DNS at your machine cannot read it.
 - For a phone away from home, put the machine on a private network (a VPN such as
-  WireGuard or Tailscale) instead of opening the port to the internet.
+  WireGuard or a mesh VPN) instead of opening the port to the internet.
 
 ## Repository map
 
