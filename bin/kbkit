@@ -187,6 +187,10 @@ def cmd_tui(args):
     conf = kitconf.WORK / "browse.conf"
     conf.parent.mkdir(parents=True, exist_ok=True)
     conf.write_text(browse_conf(kitconf), encoding="utf-8")
+    # browsefiles settings from kbkit.toml · a BF_* var you set yourself wins
+    for k, v in {"BF_ROOT": kitconf.ROOT, "BF_KBLINK": BIN / "kblink",
+                 "BF_SCRAPS": "inbox.md", "BF_TAGS_DIR": BIN}.items():
+        os.environ.setdefault(k, str(v))
     os.execv(sys.executable, [sys.executable, str(BF), f"{conf}:all", *args])
 
 
