@@ -34,7 +34,8 @@ PARA folders  ->  browsefiles  ->  mksite HTML tree  ->  dash / board / map  -> 
    Move a line and the board moves. No database, no app.
 
 How the layers fit together, and how the tools grew out of each other:
-**[ARCHITECTURE.md](ARCHITECTURE.md)**.
+**[ARCHITECTURE.md](ARCHITECTURE.md)**. How I run my life and work in it day to day, with
+invented examples: **[the guide](docs/guide.md)**.
 
 ## What you can use it for
 

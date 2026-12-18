@@ -5,7 +5,8 @@ anywhere else: every page, board and list is computed from the `.md` files, and 
 edit — from an editor, the browser or the terminal browser — lands back in those files.
 
 This page explains the layers, how the pieces grew out of each other, and where each one
-lives in the repository. The todo format itself is in [docs/md-spec.md](docs/md-spec.md).
+lives in the repository. How to use it day to day is in the [guide](docs/guide.md); the todo
+format itself is in [docs/md-spec.md](docs/md-spec.md).
 
 ## The layers
 
