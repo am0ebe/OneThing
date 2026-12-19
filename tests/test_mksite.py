@@ -335,10 +335,41 @@ def test_build():
           and "#kbtoken=" in r.stdout, "--edit-token creates a 0600 token + hand-over link")
 
 
+def test_venv():
+    """A venv whose base python is gone (upgrade / restored home) must be rebuilt, not trusted."""
+    print("\n[venv health: broken -> moved aside + rebuilt]")
+    tmp = Path(tempfile.mkdtemp(prefix="kbkit_venv_"))
+    try:
+        bad = tmp / "venv"; (bad / "bin").mkdir(parents=True)
+        (bad / "bin" / "mkdocs").write_text("#!/nowhere/python\n")
+        (bad / "bin" / "python").symlink_to(tmp / "gone" / "python3")       # dangling interpreter
+        check(not mksite.venv_ok(bad), "dangling interpreter -> not ok (an mkdocs file alone is not enough)")
+        good = tmp / "good"; (good / "bin").mkdir(parents=True); (good / "lib" / "mkdocs").mkdir(parents=True)
+        (good / "lib" / "mkdocs" / "__init__.py").write_text("")
+        (good / "bin" / "mkdocs").write_text("")
+        py = good / "bin" / "python"
+        py.write_text(f"#!/bin/sh\nPYTHONPATH={good / 'lib'} exec {sys.executable} \"$@\"\n"); py.chmod(0o755)
+        check(mksite.venv_ok(good), "interpreter runs + imports mkdocs -> ok")
+        calls, real_run, real_venv = [], mksite.subprocess.run, mksite.VENV
+        mksite.VENV = bad
+        mksite.subprocess.run = lambda cmd, **k: calls.append(cmd) or subprocess.CompletedProcess(cmd, 1)
+        try:
+            mksite.ensure_venv()
+        finally:
+            mksite.subprocess.run, mksite.VENV = real_run, real_venv
+        aside = [x for x in tmp.iterdir() if x.name.startswith("venv.broken-")]
+        check(len(aside) == 1 and (aside[0] / "bin" / "mkdocs").exists() and not bad.exists(),
+              "broken venv moved aside whole, not deleted")
+        check(bool(calls) and calls[0][1:] == ["-m", "venv", str(bad)], "rebuilt with `python -m venv`")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     try:
         make_fixture()
         test_pure()
+        test_venv()
         test_stage_privacy()
         test_home_nav_assets()
         test_hook()

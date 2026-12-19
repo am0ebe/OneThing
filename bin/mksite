@@ -776,9 +776,27 @@ def render_config():
 
 
 # ── bootstrap venv ──────────────────────────────────────────────────────────
+def venv_ok(venv: Path | None = None) -> bool:
+    """mkdocs present AND the venv's interpreter runs. A venv whose base python went away
+    (python upgrade, restored home dir) keeps a dangling bin/python: mkdocs alone looks fine."""
+    venv = venv or VENV
+    mk, py = venv / "bin" / "mkdocs", venv / "bin" / "python"
+    if not (mk.exists() and py.exists()):              # exists() follows symlinks: dangling = False
+        return False
+    try:
+        return subprocess.run([str(py), "-c", "import mkdocs"], capture_output=True,
+                              timeout=60).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def ensure_venv():
-    if (VENV / "bin" / "mkdocs").exists():
+    if venv_ok():
         return
+    if VENV.exists() or VENV.is_symlink():               # broken: move it aside, never delete
+        aside = VENV.with_name(f"{VENV.name}.broken-{time.strftime('%y%m%d-%H%M%S')}")
+        VENV.rename(aside)
+        info(yellow(f"  venv broken (interpreter gone?) -> moved aside: {aside}"))
     hdr(f"venv missing -> creating {VENV}")
     subprocess.run([sys.executable, "-m", "venv", str(VENV)], check=True)
     pip = VENV / "bin" / "pip"
