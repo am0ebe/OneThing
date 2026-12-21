@@ -55,6 +55,7 @@ All of these are computed from the todo files on every build. None of them store
 
 | view | question it answers | where |
 |---|---|---|
+| **today** | what is the one thing? The most important open line, big, then at most nine more. No counts, no groups: one calm screen. Picks with the same tags as the pile; a deadline more than a week over stops shouting | `kbkit today` · site (first tab) |
 | **next** (pile) | what should I do now? Ten items, ranked: deadlines, then value per minute, then reviews waiting for me | `kbkit next` · board |
 | **needs** | what is waiting only on me? Reviews to accept, questions, device tests, things to plan, open decisions | `kbkit needs` · board |
 | **board** | per area: doing, review, milestones, backlog, plus the pile and a backlog-hygiene card | site |

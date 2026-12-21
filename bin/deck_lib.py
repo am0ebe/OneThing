@@ -399,7 +399,7 @@ def render_needs(root, only=None):
 VIEWS = {"wip": ("⏳", "wip.md", "wip · in flight", None), "eval": ("👀", "eval.md", "eval · built, waits for a verdict", None),
          "ms": ("🏔", "ms.md", "milestones · finite projects", None), "bl": ("🔵", "bl.md", "backlog", 5)}
 # top bar: dash · board · map (board + map are built into the stage by mksite, see kbpages.gen_pages)
-NAV_GROUPS = [[("📊", "dash", f"{KB_URL}/dash.html"), ("🗂️", "board", f"{KB_URL}/board.html"),
+NAV_GROUPS = [[("🎯", "today", f"{KB_URL}/today.html"), ("📊", "dash", f"{KB_URL}/dash.html"), ("🗂️", "board", f"{KB_URL}/board.html"),
                ("🗺️", "map", f"{KB_URL}/map.html")]]
 NAV = [x for g in NAV_GROUPS for x in g]
 
@@ -429,15 +429,17 @@ def gather_view(root, key):
     return rows, priv, todo
 
 
-def nav_line(root, cur=None):
-    """tab row on top of every generated overview page: current = bold, rest = links (+ counts)."""
-    _TODOS[str(root)] = todo_files(root)
-    try:
-        rows, priv = gather_needs(root)
-        n = {"needs": len(rows) + sum(priv.values())}
-    finally:
-        _TODOS.pop(str(root), None)
-    n["board"] = f"{n['needs']}📥"
+def nav_line(root, cur=None, counts=True):
+    """tab row on top of every generated overview page: current = bold, rest = links (+ counts · counts=False = calm, no numbers)."""
+    n = {}
+    if counts:
+        _TODOS[str(root)] = todo_files(root)
+        try:
+            rows, priv = gather_needs(root)
+            n = {"needs": len(rows) + sum(priv.values())}
+        finally:
+            _TODOS.pop(str(root), None)
+        n["board"] = f"{n['needs']}📥"
     lab = {k: f"{k} {n[k]}" if k in n else k for _, k, _ in NAV}
     return " ┃ ".join(" · ".join(f"**{m} {lab[k]}**" if k == cur else f"{m} [{lab[k]}]({p})" for m, k, p in g)
                        for g in NAV_GROUPS)

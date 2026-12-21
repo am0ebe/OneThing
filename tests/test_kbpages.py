@@ -116,9 +116,9 @@ stage = TMP / "stage"
 stage.mkdir()
 (root / "map.md").write_text("# my own map\n")           # a hand-written page wins
 n = K.gen_pages(root, stage)
-ck("gen_pages: board + dash written to the stage, hand-written map.md wins · nothing written into the tree",
-   n == 2 and (stage / "board.md").is_file() and (stage / "dash.md").is_file() and not (stage / "map.md").exists()
-   and not (root / "board.md").exists() and not (root / "dash.md").exists())
+ck("gen_pages: today + board + dash written to the stage, hand-written map.md wins · nothing written into the tree",
+   n == 3 and (stage / "today.md").is_file() and (stage / "board.md").is_file() and (stage / "dash.md").is_file() and not (stage / "map.md").exists()
+   and not (root / "board.md").exists() and not (root / "dash.md").exists() and not (root / "today.md").exists())
 
 # ── cli ─────────────────────────────────────────────────────────────────────
 buf = io.StringIO()

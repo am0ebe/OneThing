@@ -341,9 +341,9 @@ def _record_symlink(p: Path, external: list):
 # ── 2. generated pages (board · map · ...) ─────────────────────────────────
 # kbpages renders them from the staged todo files. Called defensively: a renderer that
 # is missing or fails is skipped with a note, never aborts the build.
-PAGE_RENDERERS = [("dash.md", "render_dash"), ("board.md", "render_board"), ("map.md", "render_map"),
+PAGE_RENDERERS = [("today.md", "render_today"), ("dash.md", "render_dash"), ("board.md", "render_board"), ("map.md", "render_map"),
                   ("tok.md", "render_tok"), ("bins.md", "render_bins"), ("evals.md", "render_evals")]
-META_PAGES = [("📊 dash", "dash.md"), ("🗂️ board", "board.md"), ("🗺️ map", "map.md"),
+META_PAGES = [("🎯 today", "today.md"), ("📊 dash", "dash.md"), ("🗂️ board", "board.md"), ("🗺️ map", "map.md"),
               ("🔥 tokens", "tok.md"), ("🪛 bins", "bins.md"), ("🃏 evals", "evals.md")]
 
 def gen_pages() -> int:

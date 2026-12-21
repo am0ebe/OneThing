@@ -19,7 +19,7 @@ format itself is in [docs/md-spec.md](docs/md-spec.md).
 | **build** | md tree → staging copy → static HTML site with search, then a link check | `bin/mksite` · `site/` (MkDocs Material template, build hook, theme, front-end JS) | `kbkit build` |
 | **serve** | static file server plus a small edit API, guarded by a token and a bind address | `bin/kbserve.py` · `bin/kbitems.py` | `kbkit serve` |
 | **edit** | three ways in: the file in your editor · in-place edit in the browser · `e` in the terminal browser | editor · `site/assets/kb_edit.js` · browsefiles | — |
-| **views** | generated pages: dash, board, map; terminal lists: pile, needs | `bin/kbpages.py` · `bin/deck_lib.py` · `bin/pile.py` · `bin/mkdeck` | browser · `kbkit next` · `kbkit needs` |
+| **views** | generated pages: today, dash, board, map; terminal lists: today, pile, needs | `bin/kbpages.py` · `bin/deck_lib.py` · `bin/today.py` · `bin/pile.py` · `bin/mkdeck` | browser · `kbkit today` · `kbkit next` · `kbkit needs` |
 | **tools** | todo hygiene and checks: backlog sort and lint, tidy finished reviews, link audit, page links | `bin/bltool` · `bin/todo_tidy` · `bin/chklinks.py` · `bin/kblink` | `kbkit bl` · `kbkit tidy` · `kbkit links` · `kbkit link` |
 | **terminal** | browsefiles, a curses browser that walks the tree by area | `tui/browsefiles` (its own repository, pinned as a submodule) | `kbkit tui` |
 
@@ -102,7 +102,8 @@ bin/mksite          build: stage -> mkdocs -> verify
 bin/kbserve.py      serve + edit API (token, Host check, atomic writes)
 bin/kbitems.py      one-bullet patches: edit, note, tick, move, delete, undo
 bin/deck_lib.py     scan + gather + render, shared by pages and CLIs
-bin/kbpages.py      board, map and dash pages, written into the stage
+bin/kbpages.py      today, board, map and dash pages, written into the stage
+bin/today.py        the one thing to do, then at most nine more
 bin/pile.py         the ranked "what next" list
 bin/bltool          backlog: sort, next, dups, lint
 bin/todo_tidy       move fully ticked review items to done
@@ -131,6 +132,7 @@ tooling and browsefiles. Dates are first appearance in git; counts are commits p
 | 2026-11-28 | edit any bullet from the map or any page (one-line patches, undo) |
 | 2026-11-29 | one shared todo parser |
 | 2026-12-11 | kbkit: extracted, generalized, demo tree, fresh history |
+| 2026-12-21 | today: the one most important line, then nine, on one calm screen |
 
 Commits per month:
 

@@ -4,8 +4,8 @@
 
 Point it at a folder of plain `.md` files. kbkit builds a browsable HTML site from it,
 serves it locally with in-place editing, gives you a terminal browser with the same keys,
-and turns your todo files into a board, a ranked "what next" pile and a map of everything
-that is still open.
+and turns your todo files into a calm "today" page (the one thing, then a few more), a board,
+a ranked "what next" pile and a map of everything that is still open.
 
 ![board view of the demo tree](docs/shots/board.png)
 

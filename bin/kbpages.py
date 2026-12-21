@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""kbpages — the generated overview pages mksite builds into the stage on every rebuild: board · map · dash.
+"""kbpages — the generated overview pages mksite builds into the stage on every rebuild: today · board · map · dash.
 
 Why: one page per question ("what waits on me?" · "where is everything?") that is always fresh and
      can't rot, because it is built from the todo files.
-What: board = needs · wip · eval · ms · bl in one tabbed view, one card per area (+ pile + hygiene cards)
+What: today = the one most important open line + at most nine more, nothing else (today.py)
+      board = needs · wip · eval · ms · bl in one tabbed view, one card per area (+ pile + hygiene cards)
       map   = one island per area, one dot per open item (needs the site's kb_map.js)
       dash  = tiles -> board, doing per area, finite projects (see deck_lib.render_dash)
-      mksite calls `gen_pages(root, stage)`, which writes board.md / map.md / dash.md into the stage
+      mksite calls `gen_pages(root, stage)`, which writes today.md / board.md / map.md / dash.md into the stage
       (never into the md tree · a hand-written page of the same name in the tree wins)
       private areas (kbkit.toml `private_areas`) = counts only, never item text
 
 Examples:
+  kbpages.py -t | less          # today page md -> stdout
   kbpages.py -o | less          # board page md -> stdout
   kbpages.py -m | less          # map page md -> stdout
   kbpages.py -d | less          # dash page md -> stdout
   kbpages.py -g ~/notes -o      # another md tree
 
-Flags: -o, --board · -m, --map · -d, --dash · -g, --root DIR · -h, --help · -V, --version
+Flags: -t, --today · -o, --board · -m, --map · -d, --dash · -g, --root DIR · -h, --help · -V, --version
 """
 from __future__ import annotations
 
@@ -269,8 +271,17 @@ def render_dash(root: Path = ROOT) -> str:
     return D.render_dash(root) + "\n"
 
 
+def render_today(root: Path = ROOT) -> str:
+    """🎯 today = the one + at most nine (today.py) · calm on purpose: no counts, no groups, one screen."""
+    import today as T
+    res = T.pick(root, D)
+    return "\n".join([f"# 🎯 today · {res['today']:%a %d %b}",
+                      "_fresh on every rebuild (`kbkit today` in a terminal) · the most important open line, then a few more_", "",
+                      D.nav_line(root, "today", counts=False), "", T.html(res, D), ""])
+
+
 # ── entry point for mksite ──────────────────────────────────────────────────
-PAGES = (("board.md", render_board), ("map.md", render_map), ("dash.md", render_dash))
+PAGES = (("today.md", render_today), ("board.md", render_board), ("map.md", render_map), ("dash.md", render_dash))
 
 
 def gen_pages(root: Path = ROOT, stage: Path | None = None) -> int:
@@ -303,7 +314,9 @@ def main(a: list[str]) -> int:
     for k in ("-g", "--root"):
         if k in a:
             root = Path(a[a.index(k) + 1])
-    if {"-o", "--board"} & set(a):
+    if {"-t", "--today"} & set(a):
+        sys.stdout.write(render_today(root))
+    elif {"-o", "--board"} & set(a):
         sys.stdout.write(render_board(root))
     elif {"-m", "--map"} & set(a):
         sys.stdout.write(render_map(root))

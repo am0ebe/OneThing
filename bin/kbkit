@@ -8,6 +8,7 @@ Examples:
   kbkit config                   # where every setting comes from
   kbkit build                    # markdown tree -> html site
   kbkit serve                    # build, then serve it live (edit API only with a token file)
+  kbkit today                    # the one thing to do today, then a few more
   kbkit next                     # the ranked "what to do next" list
   kbkit test                     # run every test, one line each
 """
@@ -31,6 +32,7 @@ VERBS = [
     ("link", "site", ["kblink"], "md file [heading] -> site url"),
     ("tui", "site", None, "terminal browser by area (browsefiles, same keys as the site)"),
     ("needs", "todos", ["needs"], "inbox: what waits on you (accept / question / device test / plan)"),
+    ("today", "todos", ["today.py"], "the one thing to do, then at most nine more · calm, one screen"),
     ("next", "todos", ["pile"], "top 10 ranked: what to do next (pile)"),
     ("tidy", "todos", ["todo_tidy"], "fully ticked 👀 items -> ## ✔️"),
     ("bl", "todos", ["bltool"], "backlog hygiene: sort · next · dups · lint"),
