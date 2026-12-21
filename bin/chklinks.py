@@ -30,19 +30,26 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kitconf  # noqa: E402
+from kbserve import linked_worktree  # noqa: E402  (same fence as the site)
 
 JUNK_DIRS = {"venv", ".venv", "env", "node_modules", "site-packages", "__pycache__"}
 ARCHIVE = kitconf.ARCHIVE_DIR
 
 LINK_RE   = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 FENCE_RE  = re.compile(r"^(```|~~~).*?^\1[^\n]*$", re.M | re.S)
+BLOCK_TAGS = ("address|article|aside|blockquote|body|canvas|center|details|dialog|dd|div|dl|dt|fieldset|figcaption|figure"
+              "|footer|form|h[1-6]|header|hgroup|hr|html|iframe|li|main|math|menu|nav|noscript|ol|p|pre|script|section|style"
+              "|summary|svg|table|tbody|td|tfoot|th|thead|tr|ul|video")
+# a line opening with a block-level tag is raw html: a [x](y) inside is literal text (inline tags like <kbd> are not)
+HTML_LINE_RE = re.compile(rf"^ {{0,3}}(?:<!--|</?(?:{BLOCK_TAGS})\b)[^\n]*$", re.M | re.I)
 CODE_RE   = re.compile(r"(`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)\1(?!`)", re.S)   # never across a blank line
 
 def mask_code(text: str) -> str:
     """Blank fenced blocks + inline code spans (same length, newlines kept): a `[x](y)` shown
     as code is not a link (it renders as text), e.g. `[name](some link)` in a format rule."""
     blank = lambda m: re.sub(r"[^\n]", " ", m.group(0))
-    return CODE_RE.sub(blank, FENCE_RE.sub(blank, text))
+    text = CODE_RE.sub(blank, FENCE_RE.sub(blank, text))
+    return HTML_LINE_RE.sub(lambda m: m.group(0) if 'markdown="1"' in m.group(0) else blank(m), text)
 
 def skipped(p: Path, root: Path) -> bool:
     """True when p (a file or dir under root) is outside the scanned set."""
@@ -51,6 +58,8 @@ def skipped(p: Path, root: Path) -> bool:
     except ValueError:
         return True
     if any(part.startswith(".") or part in JUNK_DIRS for part in rel.parts):
+        return True
+    if p.is_dir() and linked_worktree(p):                # a git worktree = second checkout, never on the site
         return True
     return bool(ARCHIVE) and (rel.as_posix() == ARCHIVE or rel.as_posix().startswith(ARCHIVE + "/"))
 

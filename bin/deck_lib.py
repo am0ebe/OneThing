@@ -15,7 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import kitconf  # noqa: E402
 import tags  # noqa: E402
 import todo_md  # noqa: E402
-from kbserve import PRUNE_DIRS, vendored  # noqa: E402  (one rule with mksite)
+from kbserve import PRUNE_DIRS, linked_worktree, vendored  # noqa: E402  (one rule with mksite)
 
 TAG = dict(tags.TAG_MAP)
 AREA_ORDER = list(tags.AREA_ORDER)
@@ -47,7 +47,8 @@ def hidden(p, root):
     """dot-dirs · PRUNE_DIRS (worktree lanes, venv ... = same as mksite) · vendored kit copies · archived projects."""
     rel = p.relative_to(root)
     return (any(part.startswith(".") for part in rel.parts) or any(part in PRUNE_DIRS for part in rel.parts[:-1])
-            or vendored(root, rel) or rel.as_posix().startswith(kitconf.ARCHIVE_DIR + "/"))
+            or vendored(root, rel) or rel.as_posix().startswith(kitconf.ARCHIVE_DIR + "/")
+            or any(linked_worktree(root.joinpath(*rel.parts[:i])) for i in range(1, len(rel.parts))))
 
 
 def area_of(p, root):

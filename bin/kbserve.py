@@ -68,6 +68,20 @@ def html_url(rel: str) -> str:
     return str(p.with_suffix(".html"))
 
 
+def linked_worktree(path) -> bool:
+    """Dir = a second checkout (`git worktree add`): its `.git` is a FILE pointing at `<repo>/.git/worktrees/<name>`.
+    The main checkout is the page; the copy would mean duplicate pages, search hits and cards. Submodules
+    (`.git/modules/...`) are real content and stay. No cache: a long-lived server sees new worktrees at once."""
+    g = os.path.join(path, ".git")
+    if not os.path.isfile(g):
+        return False
+    try:
+        with open(g, encoding="utf-8", errors="replace") as f:
+            return "/.git/worktrees/" in f.read(400).replace("\\", "/")
+    except OSError:
+        return False
+
+
 def _own_repo(root: str, kit: str) -> bool:     # no cache: kbserve lives long, a new kit repo must count at once
     return (Path(root) / kitconf.PROJECTS_DIR / kit / ".git").exists()
 
@@ -125,7 +139,7 @@ def walk_md(root: Path):
             ign |= repo_ignored(cur)
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in PRUNE_DIRS
                          and not os.path.islink(os.path.join(cur, d)) and not vendored(root, os.path.join(rr, d))
-                         and not git_ignored_dir(cur, d, ign))
+                         and not git_ignored_dir(cur, d, ign) and not linked_worktree(os.path.join(cur, d)))
         for f in sorted(files):
             if (f.endswith(".md") and ".sync-conflict-" not in f       # = mksite.is_conflict
                     and not os.path.islink(os.path.join(cur, f))):

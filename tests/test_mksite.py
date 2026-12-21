@@ -109,6 +109,12 @@ def make_fixture():
     w("img.png", "")                                              # empty file is enough
     (SRC / "img.png").write_bytes(b"\x89PNG\r\n")
     (SRC / "doc.pdf").write_bytes(b"%PDF-1.4")
+    (SRC / "lane").mkdir()                                         # git worktree = second checkout -> never staged
+    (SRC / "lane" / ".git").write_text("gitdir: /x/notes/.git/worktrees/lane\n")
+    (SRC / "lane" / "copy.md").write_text("# copy\n")
+    (SRC / "sub" / "subm").mkdir(parents=True)                     # submodule = real content
+    (SRC / "sub" / "subm" / ".git").write_text("gitdir: ../../.git/modules/subm\n")
+    (SRC / "sub" / "subm" / "s.md").write_text("# s\n")
     w("a.md", "# a\n[b](sub/b.md)\n")
     w("sub/b.md", "# b\n")
     w("a.sync-conflict-20260102-101010-ABCDEFG.md", "# stale dup\n")
@@ -216,6 +222,9 @@ def test_stage_privacy():
         walked = set(_ks.walk_md(SRC))
         check("pr/ig/notes.md" in walked and not any(x.startswith("pr/ig/out/") for x in walked),
               "kbserve.walk_md (search / edit scope) skips git-ignored dirs too")
+        check(not any(x.startswith("lane/") for x in staged) and not any(x.startswith("lane/") for x in walked)
+              and "sub/subm/s.md" in staged and "sub/subm/s.md" in walked,
+              "git worktree: not staged, not searched · submodule still is")
         check(_ks.PRUNE_DIRS == mksite.PRUNE_DIRS, "kbserve.PRUNE_DIRS = mksite.PRUNE_DIRS (site / search / edit api share one fence)")
     except Exception as e:                                           # noqa: BLE001
         skip(f"kbserve not importable here ({type(e).__name__})")

@@ -94,12 +94,15 @@ os.environ.setdefault("NO_MKDOCS_2_WARNING", "1")
 os.environ["ONETHING_ROOT"] = str(ROOT)    # the mkdocs hook reads it (abs-path links -> page-relative)
 
 try:                                    # one pruning rule for the site, search, and the edit api
-    from kbserve import repo_ignored, PRUNE_DIRS
+    from kbserve import repo_ignored, linked_worktree, PRUNE_DIRS
 except Exception:                       # noqa: BLE001  kbserve optional here: fall back to the plain rule
     PRUNE_DIRS = {"venv", ".venv", "env", "node_modules", "site-packages", "__pycache__"}
 
     def repo_ignored(repo: str) -> set:
         return set()
+
+    def linked_worktree(path) -> bool:
+        return False
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".bmp", ".ico", ".avif"}
 RAW_SUFFIXES = {".html", ".js", ".css", ".json"}
@@ -186,8 +189,9 @@ def clone(src: Path, dst: Path) -> str:
 CLONED: dict[str, int] = {"link": 0, "copy": 0}
 
 def _skip_dir(p: Path) -> bool:
-    """dirs never staged: dot-dirs and junk (by name) · the archive dir · the work dir if it sits inside root."""
-    return should_prune(p.name) or p == ROOT / ARCHIVE or p == WORK
+    """dirs never staged: dot-dirs and junk (by name) · the archive dir · the work dir if it sits inside root ·
+    a git worktree (second checkout of a repo: duplicate pages)."""
+    return should_prune(p.name) or p == ROOT / ARCHIVE or p == WORK or linked_worktree(p)
 
 def stage() -> tuple[list, list]:
     """Rebuild STAGE from ROOT. Returns (external_symlinks, unpublished_files).

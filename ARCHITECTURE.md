@@ -136,6 +136,7 @@ tooling and browsefiles. Dates are first appearance in git; counts are commits p
 | 2026-12-11 | onething: extracted, generalized, demo tree, fresh history |
 | 2026-12-21 | today: the one most important line, then nine, on one calm screen |
 | 2026-12-21 | calendar: dated lines and a CalDAV calendar in step, both ways |
+| 2026-12-21 | git worktrees (second checkouts) stay off the site, search, cards and link check; raw html lines are not links |
 | 2026-12-21 | renamed kbkit -> onething (command, package, config file, env vars, units); old names read for one release |
 
 Commits per month:

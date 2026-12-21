@@ -45,6 +45,13 @@ def main():
             "projects/old/dead/README.md": "[dead](../adr.md)\n",           # archive dir
             "node_modules/pkg/README.md": "[dead](../x.md)\n",              # junk dir
             ".hidden/n.md": "[dead](../x.md)\n",                            # dot-dir
+            "lane/.git": "gitdir: /x/notes/.git/worktrees/lane\n",          # git worktree = second checkout
+            "lane/n.md": "[dead](gone.md)\n",
+            "sm/.git": "gitdir: ../.git/modules/sm\n",                      # submodule = real content
+            "sm/n.md": "[dead](sm_gone.md)\n",
+            "h.md": ('<div data-x=\'["[x](abs)"]\'>raw</div>\n'            # block html line: literal text
+                     '<div markdown="1">[md on](html_gone.md)</div>\n'
+                     '<kbd>e</kbd> opens [x](inline_gone.md)\n'),           # inline tag first = a paragraph, link is live
         }
         for rel, txt in files.items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -61,6 +68,10 @@ def main():
         check(not any("old/dead" in s or "node_modules" in s or ".hidden" in s for s in rep),
               "archive dir, junk dir and dot-dir skipped")
         check(raws.get("b.md") == ["old/c.md"], "moved file seen as broken")
+        check(not any(k.startswith("lane/") for k in rep) and raws.get("sm/n.md") == ["sm_gone.md"],
+              "git worktree skipped (same as the site) · submodule still checked")
+        check(sorted(raws.get("h.md", [])) == ["html_gone.md", "inline_gone.md"],
+              "block html line is not links · markdown=\"1\" and inline-tag lines still checked")
 
         r = run(env, root, "--fix")
         check("sub/c.md" in (root / "b.md").read_text(), "--fix rewrites the moved link")
