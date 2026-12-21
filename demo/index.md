@@ -16,4 +16,4 @@ A small invented notes tree. Everything here is made up; it exists to show what 
 
 ## Inbox
 
-- [inbox.md](inbox.md) · raw notes, filed later (the ✏️ capture box on every page appends here)
+- [inbox.md](inbox.md) · raw notes, filed later (the 🖊️ capture box on every page appends here)

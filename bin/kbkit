@@ -200,7 +200,7 @@ def cmd_serve(args):
     if args and args[0] in ("-h", "--help"):
         print("usage: kbkit serve [-a HOST:PORT]\n\n"
               "Build the site, create the edit token once (WORK/edit_token), then serve it with kbserve:\n"
-              "static pages + search + in-place edit + ✏️ capture, rebuild on every save.\n"
+              "static pages + search + in-place edit + 🖊️ capture, rebuild on every save.\n"
               "A browser on this machine gets the token by itself; other devices open the link\n"
               "`mksite --edit-token` prints once. Delete the token file to turn editing off.\n"
               "Live-reload preview without the edit API: `mksite --watch`.")

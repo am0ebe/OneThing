@@ -12,7 +12,7 @@ Home page of the tree. Edit freely: only the links matter.
 
 ## Inbox
 
-- [inbox.md](inbox.md) · raw notes, filed later (the ✏️ capture box on every page appends here)
+- [inbox.md](inbox.md) · raw notes, filed later (the 🖊️ capture box on every page appends here)
 
 ## How this works
 

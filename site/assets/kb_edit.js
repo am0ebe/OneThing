@@ -1,5 +1,5 @@
 /* kb_edit.js — edit the md behind the page, right in the tree (✎ / `e`), and capture a
-   line to inbox.md (✏️ / `<`). Needs kbserve + the edit token;
+   line to inbox.md (🖊️ / `<`). Needs kbserve + the edit token;
    kb.js only offers these when /api/ping says edit is on.
 
    The md stays the source of truth: a save writes <file>.md (atomic), any other
@@ -294,7 +294,7 @@
   }
   function buildCapture() {
     cap = document.createElement("div"); cap.id = "kb-capture";
-    cap.innerHTML = '<div class="kbc-box"><div class="kbc-head"><span>✏️ -></span>' +
+    cap.innerHTML = '<div class="kbc-box"><div class="kbc-head"><span>🖊️ -></span>' +
       SCRAPS.map(function (s) {
         return '<span class="kbc-chip"><button type="button" class="kbc-to" data-to="' + s + '">' + s + '</button>' +
           '<a class="kbc-open" href="' + KB.esc(KB.toRoot(s + ".html")) + '" title="open ' + s + '.md">↗</a></span>';
@@ -569,7 +569,7 @@
       }).join("") + "</div>" : "") +
       '<div class="kbm-row kbm-acts">' + (/^🔁/.test(txt) ? '<button type="button" data-a="tick">✔️ log a day</button>' : "") +
       (box ? '<button type="button" data-a="box">' + (box.checked ? "☐ untick" : "☑ tick") + "</button>" : "") +
-      '<button type="button" data-a="iedit">✏️ edit</button><button type="button" data-a="note">💬 comment</button>' +
+      '<button type="button" data-a="iedit">✎ edit</button><button type="button" data-a="note">💬 comment</button>' +
       '<button type="button" data-a="del" title="delete now (↶ / ctrl+z brings it back)">🗑</button><button type="button" data-a="edit" title="the whole md file, cursor on this line">✎ full md</button>' +
       (fine() && extEditor() ? '<button type="button" data-a="subl">e editor</button>' : "") +
       '<button type="button" data-a="copy">📋 copy</button><button type="button" data-a="link">🔗 link</button>' +
@@ -601,7 +601,7 @@
     bm.classList.add("open"); modal(true);
   }
   /* ── 1 bullet = 1 line patch (kbitems via /api/item), any page, any depth ──
-     ✏️ = its src text in the sheet, Enter saves · 🗑 = gone at once · ↶ pill + ctrl+z = undo
+     ✎ = its src text in the sheet, Enter saves · 🗑 = gone at once · ↶ pill + ctrl+z = undo
      (journal id kept in localStorage <= 10 min, so it survives the rebuild reload) · the page sends the src
      line, the server hashes it -> line changed meanwhile = 409, nothing written */
   var UNDO_K = "kb_item_undo", UNDO_MS = 600000, undoPill;
@@ -628,14 +628,14 @@
     srcLine(li, function (p, line) {
       ensureBm();
       var m = line.match(/^(\s*)- (.*)$/), cur = m ? m[2] : line;
-      bm.innerHTML = '<div class="kbc-box"><div class="kbm-t">✏️ edit this bullet (its md line)</div>' +
+      bm.innerHTML = '<div class="kbc-box"><div class="kbm-t">✎ edit this bullet (its md line)</div>' +
         '<textarea class="kbm-c kbm-e" rows="3"></textarea>' +
-        '<div class="kbm-row kbm-acts"><button type="button" data-a="ok">✏️ save</button><button type="button" data-a="x">cancel</button></div>' +
+        '<div class="kbm-row kbm-acts"><button type="button" data-a="ok">✎ save</button><button type="button" data-a="x">cancel</button></div>' +
         '<div class="kbm-tip">Enter = save · Esc = cancel · sub-bullets stay · 1 line (newline -> space)</div></div>';
       var ta = bm.querySelector("textarea"), go = function () {
         var v = ta.value.trim();
         if (!v || v === cur) { closeMenu(); return; }
-        closeMenu(); postItem({ p: p, line: line, op: "edit", text: v }, "✏️ saved");
+        closeMenu(); postItem({ p: p, line: line, op: "edit", text: v }, "✎ saved");
       };
       ta.value = cur;
       bm.querySelector('[data-a="ok"]').addEventListener("click", go);

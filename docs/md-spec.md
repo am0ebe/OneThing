@@ -28,7 +28,7 @@ The layout follows **PARA** (Projects, Areas, Resources, Archive). Nothing break
 | **P**roject | `pr/<name>/` | yes | `pr/garden/`, `pr/blog/` |
 | **R**esource | any sub-folder or page inside an area | no | `learn/spanish.md` |
 | **A**rchive | `pr/.old/<name>/` (cold, off the site) or `parked = true` in the config (shown on one tab) | | `pr/.old/old-project/` |
-| inbox | `inbox.md` at the root | | raw notes, filed later · the ✏️ capture box appends here |
+| inbox | `inbox.md` at the root | | raw notes, filed later · the 🖊️ capture box appends here |
 
 Areas and projects are declared in `kbkit.toml` (`[areas]`, `[projects]`). The folder name is the code. The order in the config is the tab order. `projects_dir` (default `pr`) and `archive_dir` (default `pr/.old`) are configurable.
 

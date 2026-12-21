@@ -60,7 +60,7 @@
   var COMP_KEY = (AREA === "pr" && REL.split("/").length > 2) ? "pr/" + REL.split("/")[1] : AREA;
   function codeFor(key) { for (var i = 0; i < CODES.length; i++) if (CODES[i].k === key) return CODES[i]; return null; }
 
-  /* ── kbserve api (http only): /api/ping answers -> full-text grep, ✎ edit, ✏️ capture.
+  /* ── kbserve api (http only): /api/ping answers -> full-text grep, ✎ edit, 🖊️ capture.
      file:// or a plain static server -> API stays null, everything else still works. */
   var API = null;
   var apiReady = (/^https?:$/.test(location.protocol) && window.fetch)
@@ -1345,7 +1345,7 @@
     });
     var e = entryFor(REL);
     if (e && e.s) out.push({ e: "✎", l: "edit", k: "", fn: edit });   // in place when kbserve is up
-    if (API && API.edit) out.push({ e: "✏️", l: "capture", k: "<", fn: capture });   // ↗ in the box opens the file
+    if (API && API.edit) out.push({ e: "🖊️", l: "capture", k: "<", fn: capture });   // ↗ in the box opens the file
     if (API && API.edit && window.KBEdit) out.push({ e: "⟳", l: "rebuild", k: "", fn: window.KBEdit.rebuild });
     out.push({ e: "🧘", l: "zen", k: "z", fn: function () { zenSet(!zenOn()); } });   // touch: header has no room for 🧘
     out.push({ e: "⤴", l: "share", k: "X", fn: share });
@@ -1879,7 +1879,7 @@
     if (q) { var hd = sget("kb_hldir", 1); sset("kb_hl", null); sset("kb_hldir", null); landOn(q, hd); }
     apiReady.then(function (a) {
       if (!a) return;
-      controls();                                    // + ✎ edit / ✏️ capture / ⟳ rebuild now that the server answers
+      controls();                                    // + ✎ edit / 🖊️ capture / ⟳ rebuild now that the server answers
       if (gotToken) toast(a.edit ? "✎ edit unlocked on this device" : "token saved — but the server has no token file");
     });
   }

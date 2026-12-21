@@ -280,7 +280,7 @@ html.kb-modal, html.kb-modal body { overflow: hidden; }
   font: .9rem/1.55 var(--kb-font-mono, monospace);
 }
 
-/* ── capture (✏️ -> inbox note) — bottom sheet ───────────────────────────────── */
+/* ── capture (🖊️ -> inbox note) — bottom sheet ───────────────────────────────── */
 #kb-capture { position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,.45); display: none; align-items: flex-end; justify-content: center; }
 #kb-capture.open { display: flex; }
 .kbc-box {
@@ -334,7 +334,7 @@ html.kb-modal, html.kb-modal body { overflow: hidden; }
 .md-typeset h2:has(+ details.kb-card) { cursor: pointer; margin: 1.1em 0 .3em; user-select: none; }
 .md-typeset details.kb-card { margin: 0 0 .6em; border-width: 0 0 0 .2rem; box-shadow: none; }
 .md-typeset details.kb-card > summary { color: var(--md-default-fg-color--light); font-weight: 400; padding-left: .8rem; }
-.md-typeset details.kb-card > summary::before { display: none; }   /* Material's ✏️ note icon = noise here */
+.md-typeset details.kb-card > summary::before { display: none; }   /* Material's pencil note icon = noise here */
 .md-typeset details.kb-card[open] > summary { color: var(--md-default-fg-color); }
 /* feedback button: small grey outline bubble at the row's right edge
    (like a docs margin comment) · desktop: faint until row hover · touch (no hover): always faint · open = accent */
