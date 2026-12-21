@@ -93,7 +93,7 @@ r = subprocess.run([sys.executable, "-c",
                     "k = m.SourceFileLoader('onething', sys.argv[2]).load_module(); import kitconf;"
                     "print(k.browse_conf(kitconf))", str(REPO / "bin"), str(KIT)],
                    capture_output=True, text=True,
-                   env={**{k: v for k, v in os.environ.items() if not k.startswith("ONETHING_")},
+                   env={**{k: v for k, v in os.environ.items() if not k.startswith(("ONETHING_", "KBKIT_"))},
                         "ONETHING_CONFIG": str(demo / "onething.toml")})
 bc = r.stdout
 ck("tui conf: [all] lists every todo with a zoom target", r.returncode == 0 and "[all]" in bc
@@ -115,6 +115,12 @@ with tempfile.TemporaryDirectory() as td:
     ck("rename: $KBKIT_CONFIG still works, hint names the new variable",
        "x.toml" in r.stdout.split("\n")[0] and "$KBKIT_CONFIG -> $ONETHING_CONFIG" in r.stderr)
 
+with tempfile.TemporaryDirectory() as td:
+    (Path(td) / "bad.toml").write_text("root = [broken\n")          # a stale old export on the user's box
+    r = subprocess.run([sys.executable, str(KIT), "test", "todo_tidy"], capture_output=True, text=True,
+                       env={**os.environ, "KBKIT_CONFIG": str(Path(td) / "bad.toml")})
+ck("rename: `onething test` drops old KBKIT_* too (a stale export never reaches the tests)",
+   r.returncode == 0 and "✔️ test_todo_tidy.py" in r.stdout)
 r = run("tui", "-h")
 ck("tui -h names the submodule", r.returncode == 0 and "git submodule update --init" in r.stdout)
 

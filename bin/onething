@@ -271,7 +271,7 @@ def cmd_test(args):
         print("no tests found")
         return 1
     node = _node_ok() if any(p.suffix == ".mjs" for p in files) else False
-    env = {k: v for k, v in os.environ.items() if not k.startswith("ONETHING_") or k == "ONETHING_E2E"}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("ONETHING_", "KBKIT_")) or k == "ONETHING_E2E"}   # old KBKIT_* too: kitconf maps them
     bad = skipped = 0
     for p in files:
         if p.suffix == ".mjs":
