@@ -12,7 +12,7 @@ Why: you read output on any device -> every file path needs a link that opens in
 
 heading = fuzzy (case-insensitive: exact -> starts-with -> contains) over the ids in the BUILT page,
 so the anchor = the one mkdocs really emitted · no built page yet -> slug of the md heading.
-base url: kitconf.url (kbkit.toml `url`, or $KBKIT_URL) · tree: kbkit.toml `root`.
+base url: kitconf.url (onething.toml `url`, or $ONETHING_URL) · tree: onething.toml `root`.
 """
 # cli_lint: dflt-ok bare run = print this help + exit · writes nothing
 import html

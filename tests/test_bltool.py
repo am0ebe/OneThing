@@ -22,7 +22,7 @@ def check(ok, msg):
 T = tempfile.TemporaryDirectory()
 ROOT = (Path(T.name) / "tree").resolve()
 ROOT.mkdir()
-CONF = Path(T.name) / "kbkit.toml"
+CONF = Path(T.name) / "onething.toml"
 CONF.write_text(f'''root = "{ROOT}"
 work = "{Path(T.name) / 'work'}"
 private_areas = ["health"]
@@ -36,7 +36,7 @@ beta = {{ emoji = "🅱️", label = "beta" }}
 
 
 def run(*a, cwd=None):
-    env = dict(os.environ, KBKIT_CONFIG=str(CONF))
+    env = dict(os.environ, ONETHING_CONFIG=str(CONF))
     r = subprocess.run([sys.executable, str(TOOL), *a], cwd=cwd or ROOT, capture_output=True, text=True, env=env)
     return r.returncode, r.stdout + r.stderr
 

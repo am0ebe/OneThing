@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """pile tests — run: python3 tests/test_pile.py
-A fake tree in a tmp dir (own kbkit.toml), today frozen at 2026-11-27: rank -> a date beats no date ·
+A fake tree in a tmp dir (own onething.toml), today frozen at 2026-11-27: rank -> a date beats no date ·
 overdue first · 🔓/⏱ math · missing tag = unranked (never silently low) · tie = oldest · private areas
 never leak · --project order · cli."""
 import datetime as dt
@@ -15,7 +15,7 @@ BIN = Path(__file__).resolve().parent.parent / "bin"
 TMP = tempfile.TemporaryDirectory()
 ROOT = Path(TMP.name) / "tree"
 ROOT.mkdir()
-CONF = Path(TMP.name) / "kbkit.toml"
+CONF = Path(TMP.name) / "onething.toml"
 CONF.write_text(f'''root = "{ROOT}"
 work = "{Path(TMP.name) / 'work'}"
 private_areas = ["health"]
@@ -25,8 +25,8 @@ health = {{ emoji = "🏋️", label = "health" }}
 [projects]
 plan = {{ emoji = "📐", label = "plan" }}
 ''')
-os.environ["KBKIT_CONFIG"] = str(CONF)
-for k in ("KBKIT_ROOT", "KBKIT_WORK"):
+os.environ["ONETHING_CONFIG"] = str(CONF)
+for k in ("ONETHING_ROOT", "ONETHING_WORK"):
     os.environ.pop(k, None)
 sys.path.insert(0, str(BIN))
 sys.dont_write_bytecode = True

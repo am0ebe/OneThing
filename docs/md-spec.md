@@ -1,10 +1,10 @@
 # How to write your markdown
 
-_kbkit format spec, v0.1. For someone who has never seen this toolkit. Every rule below is something a tool in `bin/` actually reads; anything not listed here is free prose and the tools ignore it._
+_onething format spec, v0.1. For someone who has never seen this toolkit. Every rule below is something a tool in `bin/` actually reads; anything not listed here is free prose and the tools ignore it._
 
 ## Top
 
-- **What:** the conventions the tools rely on when they read your `.md` files: the site builder (`kbkit build`), the board and map, `pile`, `needs`, `bltool`, `todo_tidy`, `chklinks`.
+- **What:** the conventions the tools rely on when they read your `.md` files: the site builder (`onething build`), the board and map, `pile`, `needs`, `bltool`, `todo_tidy`, `chklinks`.
 - **Why:** plain markdown stays readable in any editor and on a phone. The tools need only a few conventions to turn it into a board, a ranked "what next" list and a map.
 - **The six rules that matter most:**
   1. One folder per area or project, with one `todo_<code>.md` in each (section 1).
@@ -14,7 +14,7 @@ _kbkit format spec, v0.1. For someone who has never seen this toolkit. Every rul
   5. Link with relative paths: `[text](other.md#heading)` (section 5).
   6. Frontmatter is optional and not read by any tool (section 7).
 
-The `demo/` folder is a complete small tree that follows every rule here. Run `KBKIT_CONFIG=demo/kbkit.toml bin/kbkit next` to see the tools on it.
+The `demo/` folder is a complete small tree that follows every rule here. Run `ONETHING_CONFIG=demo/onething.toml bin/onething next` to see the tools on it.
 
 ---
 
@@ -30,7 +30,7 @@ The layout follows **PARA** (Projects, Areas, Resources, Archive). Nothing break
 | **A**rchive | `pr/.old/<name>/` (cold, off the site) or `parked = true` in the config (shown on one tab) | | `pr/.old/old-project/` |
 | inbox | `inbox.md` at the root | | raw notes, filed later · the 🖊️ capture box appends here |
 
-Areas and projects are declared in `kbkit.toml` (`[areas]`, `[projects]`). The folder name is the code. The order in the config is the tab order. `projects_dir` (default `pr`) and `archive_dir` (default `pr/.old`) are configurable.
+Areas and projects are declared in `onething.toml` (`[areas]`, `[projects]`). The folder name is the code. The order in the config is the tab order. `projects_dir` (default `pr`) and `archive_dir` (default `pr/.old`) are configurable.
 
 **File names the tools look for** (first match wins, `<code>` = the folder's name):
 
@@ -54,8 +54,8 @@ Areas and projects are declared in `kbkit.toml` (`[areas]`, `[projects]`). The f
 
 - **One `# H1`** per file is its title. Emoji in headings are fine.
 - `##` = sections, `###` = sub-sections. In a todo file only `##` changes the status (section 3); a `###` stays inside its section.
-- **Anchors** are GitHub-style: lower case, spaces become `-`, punctuation is dropped (`## Links / anchors` becomes `#links--anchors`). The same anchor works on the site, on a Git host and in `kbkit link`.
-- `kbkit link <file> "<heading>"` matches a heading fuzzily (exact, then starts-with, then contains) and prints the URL, so you never type slugs by hand.
+- **Anchors** are GitHub-style: lower case, spaces become `-`, punctuation is dropped (`## Links / anchors` becomes `#links--anchors`). The same anchor works on the site, on a Git host and in `onething link`.
+- `onething link <file> "<heading>"` matches a heading fuzzily (exact, then starts-with, then contains) and prints the URL, so you never type slugs by hand.
 - **Dated log headings** are a convention: `## <title> · MMDD` (for example `## week 49 · 1204`). One heading is one entry. No tool parses them.
 
 ### Decision log (`adr.md`), newest on top
@@ -166,7 +166,7 @@ Tags are read **only from the item line** (and, for deadlines, its open sub-line
 
 ### Owner: the first emoji on the line
 
-The owner moji are set in `kbkit.toml` (`owner`, `others`). Defaults:
+The owner moji are set in `onething.toml` (`owner`, `others`). Defaults:
 
 | moji | who |
 |---|---|
@@ -230,7 +230,7 @@ Each open item on your plate lands in one group:
 
 ## 5. Links
 
-- **Inside the tree:** relative md links, `[text](../health/todo_health.md#heading)`. `kbkit links` reports dead ones, and `kbkit links --fix` repairs those with exactly one candidate.
+- **Inside the tree:** relative md links, `[text](../health/todo_health.md#heading)`. `onething links` reports dead ones, and `onething links --fix` repairs those with exactly one candidate.
 - **Anchors:** `file.md#slug` (section 2 slug rules).
 - **Outside the tree:** a bare `https://...` is turned into a link; use `[text](url)` when the text helps.
 - **Decisions:** write `D-NNN` with a link to `adr.md#d-nnn`. Across projects, prefix the project name (`garden D-002`): every project has its own D-002.
@@ -257,14 +257,14 @@ Optional. YAML between `---` lines at the very top of a file. The site skips it 
 
 | tool | reads | writes |
 |---|---|---|
-| `kbkit build` (`mksite`) | every `.md` and image under the root (not dot-folders, not the archive) | the site under the work dir only |
+| `onething build` (`mksite`) | every `.md` and image under the root (not dot-folders, not the archive) | the site under the work dir only |
 | board, map (`kbpages`, `deck_lib`) | `todo_*.md` sections and items, the folder file names of section 1 | pages under the work dir only |
-| `kbkit needs` | review items waiting for you, `💬` `🧪` `🧠` in the lead run | nothing (terminal), `-s` prints markdown |
-| `kbkit next` (`pile`) | the same items, plus `⏰ @MMDD` `⏱N` `⭐` `🔓N` tags | nothing |
-| `kbkit bl` (`bltool`) | only the `## 🔵` section of each todo | `bl sort --apply` reorders 🔵 in place |
-| `kbkit tidy` (`todo_tidy`) | `## 👀` boxes, and top-level items with a leading ✔️ or ✅ outside `## ✔️` | `tidy --apply` moves them to `## ✔️` |
-| `kbkit links` (`chklinks`) | every md link | `links --fix` rewrites unambiguous broken links |
-| `kbkit link` (`kblink`) | headings | nothing |
+| `onething needs` | review items waiting for you, `💬` `🧪` `🧠` in the lead run | nothing (terminal), `-s` prints markdown |
+| `onething next` (`pile`) | the same items, plus `⏰ @MMDD` `⏱N` `⭐` `🔓N` tags | nothing |
+| `onething bl` (`bltool`) | only the `## 🔵` section of each todo | `bl sort --apply` reorders 🔵 in place |
+| `onething tidy` (`todo_tidy`) | `## 👀` boxes, and top-level items with a leading ✔️ or ✅ outside `## ✔️` | `tidy --apply` moves them to `## ✔️` |
+| `onething links` (`chklinks`) | every md link | `links --fix` rewrites unambiguous broken links |
+| `onething link` (`kblink`) | headings | nothing |
 
 ## 9. Privacy
 

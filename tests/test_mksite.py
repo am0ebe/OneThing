@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Tests for mksite - the markdown tree -> HTML site builder.
 
-Two layers, both on a throwaway fixture tree + a tmp kbkit.toml (nothing outside tmp is touched):
+Two layers, both on a throwaway fixture tree + a tmp onething.toml (nothing outside tmp is touched):
   * hermetic - stage / nav / home / config logic and the mkdocs hook functions (the privacy
                guard is tested here: a symlink out of the tree must never be copied)
-  * build    - a real `mksite` run (needs the mkdocs venv): point KBKIT_TEST_VENV at an existing
+  * build    - a real `mksite` run (needs the mkdocs venv): point ONETHING_TEST_VENV at an existing
                venv that has mkdocs-material; without it these checks are skipped with a notice
                (nothing is downloaded by the tests)
 
@@ -27,7 +27,7 @@ BIN = REPO / "bin"
 TMP = Path(tempfile.mkdtemp(prefix="mksite_test_")).resolve()
 SRC = TMP / "notes"
 WORK = TMP / "work"
-CFG = TMP / "kbkit.toml"
+CFG = TMP / "onething.toml"
 CFG.write_text(f'''root = "{SRC}"
 work = "{WORK}"
 title = "Test Notes"
@@ -49,14 +49,14 @@ garden = {{ emoji = "🌱", label = "balcony garden" }}
 blog   = {{ emoji = "✍️", label = "personal blog" }}
 bike   = {{ emoji = "🚲", label = "bike rebuild", parked = true }}
 ''')
-os.environ["KBKIT_CONFIG"] = str(CFG)
-for k in ("KBKIT_ROOT", "KBKIT_WORK", "KBKIT_URL", "KBKIT_HOST", "KBKIT_PORT"):
+os.environ["ONETHING_CONFIG"] = str(CFG)
+for k in ("ONETHING_ROOT", "ONETHING_WORK", "ONETHING_URL", "ONETHING_HOST", "ONETHING_PORT"):
     os.environ.pop(k, None)
-TEST_VENV = os.environ.get("KBKIT_TEST_VENV", "")
+TEST_VENV = os.environ.get("ONETHING_TEST_VENV", "")
 if TEST_VENV and (Path(TEST_VENV) / "bin" / "mkdocs").exists():
-    os.environ["KBKIT_VENV"] = TEST_VENV
+    os.environ["ONETHING_VENV"] = TEST_VENV
 else:
-    os.environ.pop("KBKIT_VENV", None)
+    os.environ.pop("ONETHING_VENV", None)
 
 _loader = SourceFileLoader("mksite", str(BIN / "mksite"))
 _spec = importlib.util.spec_from_loader("mksite", _loader)
@@ -305,8 +305,8 @@ def test_hook():
 # -- build: real mksite run ------------------------------------------------------
 def test_build():
     print("\n[real build]")
-    if not os.environ.get("KBKIT_VENV"):
-        skip("no mkdocs venv: set KBKIT_TEST_VENV=<venv with mkdocs-material> to run the build checks")
+    if not os.environ.get("ONETHING_VENV"):
+        skip("no mkdocs venv: set ONETHING_TEST_VENV=<venv with mkdocs-material> to run the build checks")
         return
     w("home/broken.md", "# broken\n[gone](nope.md) and [ok](notes_home.md#nothere)\n")
     env = {**os.environ, "NO_COLOR": "1"}
@@ -338,7 +338,7 @@ def test_build():
 def test_venv():
     """A venv whose base python is gone (upgrade / restored home) must be rebuilt, not trusted."""
     print("\n[venv health: broken -> moved aside + rebuilt]")
-    tmp = Path(tempfile.mkdtemp(prefix="kbkit_venv_"))
+    tmp = Path(tempfile.mkdtemp(prefix="onething_venv_"))
     try:
         bad = tmp / "venv"; (bad / "bin").mkdir(parents=True)
         (bad / "bin" / "mkdocs").write_text("#!/nowhere/python\n")

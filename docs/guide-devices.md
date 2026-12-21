@@ -8,7 +8,7 @@ history, and **the server** shows them to any browser.
 
 ```mermaid
 flowchart LR
-  desk["desktop<br/>full tree + .git<br/>runs kbkit serve"] <-- "file sync<br/>everything" --> lap["laptop<br/>full tree + .git"]
+  desk["desktop<br/>full tree + .git<br/>runs onething serve"] <-- "file sync<br/>everything" --> lap["laptop<br/>full tree + .git"]
   desk <-- "file sync<br/>*.md only" --> phone["phone<br/>markdown editor"]
   desk -- "git push" --> remote["git remote<br/>one repo per project"]
   phone -. "browser, over LAN or VPN" .-> desk
@@ -59,9 +59,9 @@ Commit from the desktop or the laptop, never from two at once while sync is stil
   It shows up on the desktop a few seconds later.
 - **Reading and the board:** the browser, pointed at the server below. The site is built for
   touch: swipe between files, tap the edges for the file tree and the actions menu.
-- **Calendar:** `kbkit cal` keeps dated lines and a CalDAV calendar in step, both ways (next section).
+- **Calendar:** `onething cal` keeps dated lines and a CalDAV calendar in step, both ways (next section).
 
-## Calendar (`kbkit cal`)
+## Calendar (`onething cal`)
 
 A line under a `## 📆` section with a date (`- @1203 dentist`) becomes an all-day event
 "🏠 dentist" in your calendar; an event you add on the phone with an area's emoji in its title
@@ -72,12 +72,12 @@ on both sides is shown and skipped, `❄️` freezes a line or an event.
    your mail provider gives you.
 2. **The phone:** [DAVx5](https://www.davx5.com/) (Android, open source) adds that calendar to
    the phone's own calendar app. iOS speaks CalDAV natively (Settings → Calendar → Accounts).
-3. **`kbkit.toml`:** a `[cal]` table with `url`, `user`, `calendar` (and optionally `route`, one
-   calendar per area). The password goes in the env var `KBKIT_CAL_PASS` or a `password_file`,
+3. **`onething.toml`:** a `[cal]` table with `url`, `user`, `calendar` (and optionally `route`, one
+   calendar per area). The password goes in the env var `ONETHING_CAL_PASS` or a `password_file`,
    never in the toml.
-4. `pip install caldav icalendar` (or `kbkit[cal]`), then `kbkit cal --check`, then `kbkit cal`
-   to see what would change, then `kbkit cal --apply`. A user timer or cron line running
-   `kbkit cal --apply` every hour keeps it going on its own.
+4. `pip install caldav icalendar` (or `onething[cal]`), then `onething cal --check`, then `onething cal`
+   to see what would change, then `onething cal --apply`. A user timer or cron line running
+   `onething cal --apply` every hour keeps it going on its own.
 
 Only dates from yesterday up to `days` ahead (90) are synced; older lines and events are left as
 they are. Private areas stay off the calendar unless you set `private = true` under `[cal]`.
@@ -86,21 +86,21 @@ simply continues on the next run.
 
 **Check it works, once:**
 1. Add `- @MMDD test from the desk` (a date this week) under `## 📆` in one area's todo file,
-   run `kbkit cal --apply`: the event "<area emoji> test from the desk" appears in the phone's
+   run `onething cal --apply`: the event "<area emoji> test from the desk" appears in the phone's
    calendar after DAVx5 syncs (pull down to refresh in DAVx5).
-2. On the phone, move it to another day. `kbkit cal` lists "todo, move"; `--apply` changes the
+2. On the phone, move it to another day. `onething cal` lists "todo, move"; `--apply` changes the
    line's `@MMDD`.
-3. On the phone, add an event "<area emoji> test from the phone". `kbkit cal --apply` adds
+3. On the phone, add an event "<area emoji> test from the phone". `onething cal --apply` adds
    `- @MMDD <area emoji> test from the phone` under that area's `## 📆`.
-4. Delete the first line in the file, `kbkit cal --apply`: the event is gone from the phone.
+4. Delete the first line in the file, `onething cal --apply`: the event is gone from the phone.
    Delete the second event on the phone, `--apply`: its line is gone.
 
 ## Serve
 
-`kbkit serve` builds the site, then serves it and watches the tree: save a file anywhere and
+`onething serve` builds the site, then serves it and watches the tree: save a file anywhere and
 the page rebuilds within seconds.
 
-| who should reach it | `kbkit.toml` | how the phone gets in |
+| who should reach it | `onething.toml` | how the phone gets in |
 |---|---|---|
 | this machine only (default) | `host = "127.0.0.1"` | — |
 | devices at home | `host = "0.0.0.0"` | `http://<desktop-name>:8020` on the home network |
@@ -111,21 +111,21 @@ the page rebuilds within seconds.
 - Never forward the port to the internet. Use a private network (a mesh VPN or WireGuard)
   for access away from home.
 - Reading is open to whoever reaches the port. **Editing needs a token** (`<work>/edit_token`,
-  created by `kbkit serve`). A browser on the same machine picks it up by itself; for the phone,
-  run `kbkit build --edit-token` once and open the link it prints on the phone.
+  created by `onething serve`). A browser on the same machine picks it up by itself; for the phone,
+  run `onething build --edit-token` once and open the link it prints on the phone.
 - Delete the token file to turn editing off. Areas listed in `private_areas` never show item
   text on any page, only counts.
 
 To keep it running, I start it as a user service. A systemd example:
 
 ```ini
-# ~/.config/systemd/user/kbkit.service
+# ~/.config/systemd/user/onething.service
 [Unit]
-Description=kbkit site
+Description=onething site
 
 [Service]
-Environment=KBKIT_CONFIG=%h/notes/kbkit.toml
-ExecStart=%h/.local/bin/kbkit serve
+Environment=ONETHING_CONFIG=%h/notes/onething.toml
+ExecStart=%h/.local/bin/onething serve
 Restart=on-failure
 
 [Install]
@@ -133,5 +133,5 @@ WantedBy=default.target
 ```
 
 ```sh
-systemctl --user enable --now kbkit
+systemctl --user enable --now onething
 ```

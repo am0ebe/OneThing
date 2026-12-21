@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """today tests — run: python3 tests/test_today.py
-A fake tree in a tmp dir (own kbkit.toml), today frozen at 2026-11-27: the one = the most important
+A fake tree in a tmp dir (own onething.toml), today frozen at 2026-11-27: the one = the most important
 open line · due today beats overdue · long overdue stops shouting · in-progress items count · untagged
 backlog and agent items stay out · tags stripped from the text · private areas never leak · page = calm
 (no counts) · cli."""
@@ -17,7 +17,7 @@ BIN = Path(__file__).resolve().parent.parent / "bin"
 TMP = tempfile.TemporaryDirectory()
 ROOT = Path(TMP.name) / "tree"
 ROOT.mkdir()
-CONF = Path(TMP.name) / "kbkit.toml"
+CONF = Path(TMP.name) / "onething.toml"
 CONF.write_text(f'''root = "{ROOT}"
 work = "{Path(TMP.name) / 'work'}"
 private_areas = ["health"]
@@ -27,8 +27,8 @@ health = {{ emoji = "🏋️", label = "health" }}
 [projects]
 plan = {{ emoji = "📐", label = "plan" }}
 ''')
-os.environ["KBKIT_CONFIG"] = str(CONF)
-for k in ("KBKIT_ROOT", "KBKIT_WORK"):
+os.environ["ONETHING_CONFIG"] = str(CONF)
+for k in ("ONETHING_ROOT", "ONETHING_WORK"):
     os.environ.pop(k, None)
 sys.path.insert(0, str(BIN))
 sys.dont_write_bytecode = True
@@ -122,15 +122,15 @@ empty = Path(TMP.name) / "empty"
 e = T.pick(empty, today=TODAY)
 ck("empty: no one · calm message, not an error", e["one"] is None and "rest" in T.render(e) and "rest" in T.html(e, D))
 
-env = {**os.environ, "KBKIT_CONFIG": str(CONF)}
+env = {**os.environ, "ONETHING_CONFIG": str(CONF)}
 r = subprocess.run([sys.executable, str(BIN / "today.py")], capture_output=True, text=True, env=env)
 ck("cli: bare run = list, rc 0", r.returncode == 0 and r.stdout.startswith("🎯 today"))
 r = subprocess.run([sys.executable, str(BIN / "today.py"), "--json", "--num", "2"], capture_output=True, text=True, env=env)
 ck("cli: --json --num 2", r.returncode == 0 and len(json.loads(r.stdout)["rest"]) == 1)
 r = subprocess.run([sys.executable, str(BIN / "today.py"), "--help"], capture_output=True, text=True)
 ck("cli: --help = why + how it picks + examples", r.returncode == 0 and "Why:" in r.stdout and "Examples:" in r.stdout)
-r = subprocess.run([sys.executable, str(BIN / "kbkit"), "today", "-V"], capture_output=True, text=True, env=env)
-ck("kbkit today = this tool", r.returncode == 0 and r.stdout.startswith("today "))
+r = subprocess.run([sys.executable, str(BIN / "onething"), "today", "-V"], capture_output=True, text=True, env=env)
+ck("onething today = this tool", r.returncode == 0 and r.stdout.startswith("today "))
 
 print(f"\n{'✔️ all pass' if not fails else f'❌ {fails} failed'}")
 sys.exit(1 if fails else 0)

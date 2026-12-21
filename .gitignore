@@ -2,6 +2,6 @@ __pycache__/
 *.pyc
 /site/.cache/
 node_modules/
-/kbkit.toml
+/onething.toml
 dist/
 *.egg-info/

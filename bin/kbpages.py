@@ -9,7 +9,7 @@ What: today = the one most important open line + at most nine more, nothing else
       dash  = tiles -> board, doing per area, finite projects (see deck_lib.render_dash)
       mksite calls `gen_pages(root, stage)`, which writes today.md / board.md / map.md / dash.md into the stage
       (never into the md tree · a hand-written page of the same name in the tree wins)
-      private areas (kbkit.toml `private_areas`) = counts only, never item text
+      private areas (onething.toml `private_areas`) = counts only, never item text
 
 Examples:
   kbpages.py -t | less          # today page md -> stdout
@@ -276,7 +276,7 @@ def render_today(root: Path = ROOT) -> str:
     import today as T
     res = T.pick(root, D)
     return "\n".join([f"# 🎯 today · {res['today']:%a %d %b}",
-                      "_fresh on every rebuild (`kbkit today` in a terminal) · the most important open line, then a few more_", "",
+                      "_fresh on every rebuild (`onething today` in a terminal) · the most important open line, then a few more_", "",
                       D.nav_line(root, "today", counts=False), "", T.html(res, D), ""])
 
 

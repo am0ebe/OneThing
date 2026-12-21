@@ -1,28 +1,38 @@
-"""kitconf — the one place kbkit reads its settings from.
+"""kitconf — the one place onething reads its settings from.
 
 Every tool imports this module instead of hard-coding a path, host or area.
-Settings come from a TOML file (see kbkit.toml.example); environment
+Settings come from a TOML file (see onething.toml.example); environment
 variables override single values, which is what the tests use.
 
 Lookup order for the file:
-  1. $KBKIT_CONFIG
-  2. ./kbkit.toml            (current directory)
-  3. <root>/kbkit.toml       (when $KBKIT_ROOT is set)
-  4. $XDG_CONFIG_HOME/kbkit/kbkit.toml  (default ~/.config/kbkit/kbkit.toml)
-No file found -> built-in defaults (root = ./ , work = ~/.cache/kbkit).
+  1. $ONETHING_CONFIG
+  2. ./onething.toml            (current directory)
+  3. <root>/onething.toml       (when $ONETHING_ROOT is set)
+  4. $XDG_CONFIG_HOME/onething/onething.toml  (default ~/.config/onething/onething.toml)
+No file found -> built-in defaults (root = ./ , work = ~/.cache/onething).
 
-Env overrides: KBKIT_ROOT · KBKIT_WORK · KBKIT_HOST · KBKIT_PORT · KBKIT_URL
+Env overrides: ONETHING_ROOT · ONETHING_WORK · ONETHING_HOST · ONETHING_PORT · ONETHING_URL
 """
 from __future__ import annotations
 
 import os
+import sys
 import tomllib
 from pathlib import Path
 
+# ── renamed from kbkit (2026-12): old names keep working for one release, with a hint ──
+OLD = "kbkit"
+_renamed: list[str] = []
+for _k in [k for k in os.environ if k.startswith("KBKIT_")]:
+    _new = "ONETHING_" + _k[len("KBKIT_"):]
+    if _new not in os.environ:
+        os.environ[_new] = os.environ[_k]          # tools that read os.environ directly see it too
+        _renamed.append(f"${_k} -> ${_new}")
+
 DEFAULTS = {
     "root": ".",                 # the markdown tree (the source of truth)
-    "work": "~/.cache/kbkit",    # stage + built site + venv + caches + edit token
-    "title": "kbkit",            # site name (header + tab title)
+    "work": "~/.cache/onething",    # stage + built site + venv + caches + edit token
+    "title": "onething",            # site name (header + tab title)
     "author": "",
     "host": "127.0.0.1",         # kbserve bind address · 0.0.0.0 = LAN (phone)
     "port": 8020,
@@ -43,17 +53,29 @@ DEFAULTS = {
 
 def _find() -> Path | None:
     cands = []
-    if os.environ.get("KBKIT_CONFIG"):
-        cands.append(Path(os.environ["KBKIT_CONFIG"]).expanduser())
-    cands.append(Path.cwd() / "kbkit.toml")
-    if os.environ.get("KBKIT_ROOT"):
-        cands.append(Path(os.environ["KBKIT_ROOT"]).expanduser() / "kbkit.toml")
+    if os.environ.get("ONETHING_CONFIG"):
+        cands.append(Path(os.environ["ONETHING_CONFIG"]).expanduser())
+    cands.append(Path.cwd() / "onething.toml")
+    if os.environ.get("ONETHING_ROOT"):
+        cands.append(Path(os.environ["ONETHING_ROOT"]).expanduser() / "onething.toml")
     xdg = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    cands.append(xdg / "kbkit" / "kbkit.toml")
-    return next((p for p in cands if p.is_file()), None)
+    cands.append(xdg / "onething" / "onething.toml")
+    hit = next((p for p in cands if p.is_file()), None)
+    if hit:
+        return hit
+    old = [Path.cwd() / f"{OLD}.toml", xdg / OLD / f"{OLD}.toml"]   # the old names, last
+    if os.environ.get("ONETHING_ROOT"):
+        old.insert(1, Path(os.environ["ONETHING_ROOT"]).expanduser() / f"{OLD}.toml")
+    hit = next((p for p in old if p.is_file()), None)
+    if hit:
+        _renamed.append(f"{hit} -> {hit.parent / 'onething.toml'}")
+    return hit
 
 
 CONFIG_FILE = _find()
+if _renamed and not os.environ.get("ONETHING_QUIET_RENAME"):
+    print("onething (was kbkit): old name still read, please rename: " + " · ".join(_renamed), file=sys.stderr)
+    os.environ["ONETHING_QUIET_RENAME"] = "1"      # once per run, not once per child tool
 _raw: dict = {}
 if CONFIG_FILE:
     with open(CONFIG_FILE, "rb") as fh:
@@ -69,18 +91,18 @@ def _path(key: str, env: str) -> Path:
     return p.resolve()
 
 
-ROOT = _path("root", "KBKIT_ROOT")          # md source tree
-WORK = _path("work", "KBKIT_WORK")          # everything generated lives here
+ROOT = _path("root", "ONETHING_ROOT")          # md source tree
+WORK = _path("work", "ONETHING_WORK")          # everything generated lives here
 STAGE = WORK / "stage"                      # md + images copied from ROOT (never follows a symlink)
 SITE = WORK / "site"                        # built html
 VENV = WORK / ".venv"                       # mkdocs venv (auto-created)
 TOKEN = WORK / "edit_token"                 # kbserve edit token (0600) · absent = edit API off
 
-HOST = os.environ.get("KBKIT_HOST") or str(CFG["host"])
-PORT = int(os.environ.get("KBKIT_PORT") or CFG["port"])
+HOST = os.environ.get("ONETHING_HOST") or str(CFG["host"])
+PORT = int(os.environ.get("ONETHING_PORT") or CFG["port"])
 ADDR = f"{HOST}:{PORT}"
 _shown = "localhost" if HOST in ("127.0.0.1", "0.0.0.0", "") else HOST
-URL = (os.environ.get("KBKIT_URL") or CFG["url"] or f"http://{_shown}:{PORT}").rstrip("/")
+URL = (os.environ.get("ONETHING_URL") or CFG["url"] or f"http://{_shown}:{PORT}").rstrip("/")
 
 SERVE_NAMES = [str(n) for n in CFG["serve_names"]]
 TITLE = str(CFG["title"])
@@ -109,7 +131,7 @@ PROJECTS = _entries(CFG["projects"])  # [(name, emoji, label, parked)]
 
 
 def describe() -> str:
-    """one block for `kbkit config`: where every setting came from."""
+    """one block for `onething config`: where every setting came from."""
     src = str(CONFIG_FILE) if CONFIG_FILE else "(none found, defaults)"
     return "\n".join([
         f"config  {src}",

@@ -129,8 +129,8 @@ def load_aliases(docs_dir: str) -> dict:
 
 
 def root_abs() -> str:
-    """the source tree's absolute path with a trailing slash (mksite exports KBKIT_ROOT), or ''."""
-    r = os.environ.get("KBKIT_ROOT", "").replace("\\", "/").rstrip("/")
+    """the source tree's absolute path with a trailing slash (mksite exports ONETHING_ROOT), or ''."""
+    r = os.environ.get("ONETHING_ROOT", "").replace("\\", "/").rstrip("/")
     return r + "/" if r else ""
 
 

@@ -22,9 +22,9 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="kbserve-test-"))
-(TMP / "kbkit.toml").write_text('serve_names = ["notes.lan"]\nurl = "http://wiki.example:8020"\n'
+(TMP / "onething.toml").write_text('serve_names = ["notes.lan"]\nurl = "http://wiki.example:8020"\n'
                                 '[areas]\nhome = "🏠"\nlearn = "🎓"\n')
-os.environ.update(KBKIT_CONFIG=str(TMP / "kbkit.toml"), KBKIT_ROOT=str(TMP / "root"), KBKIT_WORK=str(TMP / "work"))
+os.environ.update(ONETHING_CONFIG=str(TMP / "onething.toml"), ONETHING_ROOT=str(TMP / "root"), ONETHING_WORK=str(TMP / "work"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
 import kbserve  # noqa: E402
 

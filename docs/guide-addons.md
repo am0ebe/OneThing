@@ -2,7 +2,7 @@
 
 [← 4. Devices](guide-devices.md) · [guide](guide.md)
 
-Neither of these ships with kbkit. They are in my own setup, and this page says honestly how
+Neither of these ships with onething. They are in my own setup, and this page says honestly how
 much they are worth so far: **built, measured, barely used.**
 
 ## Search by meaning (embeddings)

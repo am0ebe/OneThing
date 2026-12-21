@@ -12,7 +12,7 @@ anything goes: **does it end?**
 | **resource** | reference, no todos | a recipe collection, cheat sheets | any plain folder inside an area |
 | **archive** | finished projects | `pr/.old/build-shed/` | `pr/.old/` — kept, but off the site |
 
-Areas and projects are declared in `kbkit.toml`; the order there is the tab order on the site
+Areas and projects are declared in `onething.toml`; the order there is the tab order on the site
 and in the terminal browser:
 
 ```toml
@@ -50,7 +50,7 @@ flowchart LR
   harvest --> old["archived<br/>pr/.old/"]
 ```
 
-1. **Start:** add the project to `kbkit.toml`, run `kbkit init .` in your tree. It creates
+1. **Start:** add the project to `onething.toml`, run `onething init .` in your tree. It creates
    `pr/<name>/` with `todo_<name>.md`, `notes_<name>.md`, `ref.md` and `adr.md` from the
    templates, and never overwrites a file that already exists.
 2. **Run it:** write one milestone (below), break it into todo lines, work the board.

@@ -4,7 +4,7 @@ A fake tree + an in-memory calendar (no network): new dated line -> event · pho
 local move -> event moves · phone delete -> line removed · line removed -> event deleted · tagged phone
 event -> new line · untagged event ignored · ❄️ and recurring left alone · both moved = conflict, skipped ·
 unreachable calendar = nothing touched · dry run writes nothing · private areas stay off · write cap.
-KBKIT_CAL_E2E=1 + a python with caldav, icalendar, radicale (KBKIT_CAL_PY) = the same round trip against
+ONETHING_CAL_E2E=1 + a python with caldav, icalendar, radicale (ONETHING_CAL_PY) = the same round trip against
 a real CalDAV server (Radicale on a free local port)."""
 import datetime as dt
 import json
@@ -20,7 +20,7 @@ from pathlib import Path
 BIN = Path(__file__).resolve().parent.parent / "bin"
 TMP = Path(tempfile.mkdtemp(prefix="calsync-test-"))
 ROOT = TMP / "tree"
-CONF = TMP / "kbkit.toml"
+CONF = TMP / "onething.toml"
 CONF.write_text(f'''root = "{ROOT}"
 work = "{TMP / 'work'}"
 owner = "🙋"
@@ -36,8 +36,8 @@ user = "me"
 calendar = "personal"
 route = {{ "pr/plan" = "Work" }}
 ''')
-os.environ["KBKIT_CONFIG"] = str(CONF)
-for k in ("KBKIT_ROOT", "KBKIT_WORK"):
+os.environ["ONETHING_CONFIG"] = str(CONF)
+for k in ("ONETHING_ROOT", "ONETHING_WORK"):
     os.environ.pop(k, None)
 sys.path.insert(0, str(BIN))
 sys.dont_write_bytecode = True
@@ -228,14 +228,14 @@ r = subprocess.run([sys.executable, str(BIN / "calsync.py"), "--help"], capture_
 ck("cli --help: why + setup + examples", r.returncode == 0 and "Setup" in r.stdout and "Examples:" in r.stdout)
 (TMP / "bare").mkdir()
 (TMP / "bare" / "nocal.toml").write_text(f'root = "{ROOT}"\n')            # pinned: never a user config with a real [cal]
-env = {**os.environ, "KBKIT_CONFIG": str(TMP / "bare" / "nocal.toml")}
+env = {**os.environ, "ONETHING_CONFIG": str(TMP / "bare" / "nocal.toml")}
 r = subprocess.run([sys.executable, str(BIN / "calsync.py")], capture_output=True, text=True, env=env, cwd=TMP / "bare")
 ck("cli: no [cal] in the config = a hint, rc 2", r.returncode == 2 and "[cal]" in r.stdout)
 
 # ── real CalDAV (opt-in) ────────────────────────────────────────────────────
-PY = os.environ.get("KBKIT_CAL_PY", sys.executable)
-if os.environ.get("KBKIT_CAL_E2E") != "1":
-    print("~ real CalDAV round trip skipped (KBKIT_CAL_E2E=1 + KBKIT_CAL_PY=<python with caldav icalendar radicale>)")
+PY = os.environ.get("ONETHING_CAL_PY", sys.executable)
+if os.environ.get("ONETHING_CAL_E2E") != "1":
+    print("~ real CalDAV round trip skipped (ONETHING_CAL_E2E=1 + ONETHING_CAL_PY=<python with caldav icalendar radicale>)")
 else:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -284,9 +284,9 @@ v = evs["🏠 haircut"]; comp = v.icalendar_component; comp["DTSTART"].dt = dt.d
 run()
 print("FAR", (root / "home/todo_home.md").read_text().replace(chr(10), "|"))
 '''
-        r = subprocess.run([PY, "-c", script], capture_output=True, text=True, env={**os.environ, "KBKIT_CONFIG": str(econf), "KBKIT_CAL_PASS": "x"})
+        r = subprocess.run([PY, "-c", script], capture_output=True, text=True, env={**os.environ, "ONETHING_CONFIG": str(econf), "ONETHING_CAL_PASS": "x"})
         o = r.stdout
-        if os.environ.get("KBKIT_CAL_DEBUG"):
+        if os.environ.get("ONETHING_CAL_DEBUG"):
             print(o, r.stderr[-1500:])
         ck(f"real CalDAV: line -> event ({o.split(chr(10))[0] if o else r.stderr[-200:]})", "CREATED ['🏠 dentist']" in o)
         ck("real CalDAV: event moved on the server -> line follows", "LINE - @1205 dentist" in o)

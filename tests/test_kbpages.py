@@ -10,12 +10,12 @@ import tempfile
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="kbpages-test-"))
-(TMP / "kbkit.toml").write_text(
+(TMP / "onething.toml").write_text(
     'owner = "🙋"\nothers = ["🤖", "👤"]\nprivate_areas = ["health"]\nurl = "http://notes.test:8020"\n'
     '[areas]\nhome = { emoji = "🏠", label = "home admin" }\nhealth = "🏋️"\nlearn = { emoji = "🎓", label = "reading" }\n'
     '[projects]\ngarden = { emoji = "🌱", label = "balcony" }\nblog = "✍️"\nbike = { emoji = "🚲", parked = true }\n')
 root = TMP / "root"
-os.environ.update(KBKIT_CONFIG=str(TMP / "kbkit.toml"), KBKIT_ROOT=str(root), KBKIT_WORK=str(TMP / "work"))
+os.environ.update(ONETHING_CONFIG=str(TMP / "onething.toml"), ONETHING_ROOT=str(root), ONETHING_WORK=str(TMP / "work"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
 import deck_lib as D  # noqa: E402
 import kbitems  # noqa: E402
@@ -81,7 +81,7 @@ ck("map: todo row carries f (its file) + k (hash of its md line)", md_["files"][
 ck("map: private file names never in the blob", not any(f.startswith("health/") for f in md_["files"]) and "todo_health" not in json.dumps(md_))
 ck("map: item -> its todo line (text fragment)", all(i["u"].startswith("http://notes.test:8020/pr/garden/") and "#:~:text=" in i["u"] for i in gd["items"]))
 ck("map: private = dots without text or url, 'counts only'", by_["priv"]["items"] == [{"s": "w", "n": "💬"}, {"s": "w", "n": ""}, {"s": "m", "n": ""}] and by_["priv"].get("priv") is True)
-ck("map: `what` = label from kbkit.toml", gd["what"] == "balcony" and by_["home"]["what"] == "home admin")
+ck("map: `what` = label from onething.toml", gd["what"] == "balcony" and by_["home"]["what"] == "home admin")
 (root / "pr/blog/adr.md").write_text("# adr\n### D-1 · pick a theme · 💬 Open\n- x\n### D-2 · old choice · ✔️ Accepted\n")
 (root / "pr/blog/todo_blog.md").write_text("## 🔵\n- write intro\n")
 ods = D.open_decisions(root, rel=True)

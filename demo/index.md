@@ -1,4 +1,4 @@
-# kbkit demo
+# onething demo
 
 A small invented notes tree. Everything here is made up; it exists to show what the tools do with plain markdown.
 

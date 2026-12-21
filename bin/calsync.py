@@ -13,23 +13,23 @@ What gets synced:
   ❄️ on the line or in the event title = frozen: left alone on both sides, never deleted
   only dates from yesterday to [cal] days ahead are synced: older ones are left as they are
   recurring events, done lines (✔️ section) and 🔁 habits are never synced
-  private areas (kbkit.toml private_areas) stay off the calendar unless [cal] private = true
+  private areas (onething.toml private_areas) stay off the calendar unless [cal] private = true
 
 Each pair is remembered in <work>/calsync.json, so a change is read as a move or a delete, not as
 a new item. A change on both sides is a conflict: shown, skipped, nothing overwritten.
 
-Setup (kbkit.toml, the password never goes in the file):
+Setup (onething.toml, the password never goes in the file):
   [cal]
   url = "https://dav.example.org/"         # your CalDAV server
   user = "me"
-  password_file = "~/.config/kbkit/cal.pass"   # or the env var KBKIT_CAL_PASS
+  password_file = "~/.config/onething/cal.pass"   # or the env var ONETHING_CAL_PASS
   calendar = "personal"                     # new events go here
   route = { work = "Work" }                 # optional: area -> its own calendar
   days = 90                                 # how far ahead to look
   max_writes = 25                           # calendar writes per run (the rest waits for the next run)
   pace = 1.0                                # seconds between calendar writes (some providers rate-limit)
   private = false                           # true = private areas go to the calendar too
-Needs the optional deps: pip install caldav icalendar  (or: pip install "kbkit[cal]")
+Needs the optional deps: pip install caldav icalendar  (or: pip install "onething[cal]")
 
 Examples:
   calsync                  show what would change, both ways (read-only)
@@ -83,7 +83,7 @@ def norm(s: str) -> str:
 
 
 def areas() -> dict:
-    """area key (`home` · `pr/garden`) -> emoji, from kbkit.toml."""
+    """area key (`home` · `pr/garden`) -> emoji, from onething.toml."""
     out = {code: e for code, e, _, _ in kitconf.AREAS}
     out.update({f"{kitconf.PROJECTS_DIR}/{n}": e for n, e, _, _ in kitconf.PROJECTS})
     return out
@@ -226,15 +226,15 @@ class CalDAVStore:
             import caldav
             from icalendar import Calendar, Event
         except ImportError:
-            sys.exit("calsync needs caldav + icalendar: pip install caldav icalendar  (or kbkit[cal])")
+            sys.exit("calsync needs caldav + icalendar: pip install caldav icalendar  (or onething[cal])")
         self.Calendar, self.Event = Calendar, Event
         url, user = cfg.get("url"), cfg.get("user")
-        pw = os.environ.get("KBKIT_CAL_PASS")
+        pw = os.environ.get("ONETHING_CAL_PASS")
         if not pw and cfg.get("password_file"):
             pf = Path(str(cfg["password_file"])).expanduser()
             pw = pf.read_text().strip() if pf.is_file() else None
         if not (url and user and pw):
-            sys.exit("calsync: set [cal] url + user in kbkit.toml and the password in KBKIT_CAL_PASS or password_file")
+            sys.exit("calsync: set [cal] url + user in onething.toml and the password in ONETHING_CAL_PASS or password_file")
         self.client = caldav.DAVClient(url=url, username=user, password=pw)
         self.names = [cfg.get("calendar") or "personal", *dict(cfg.get("route") or {}).values()]
         self.names = list(dict.fromkeys(self.names))
@@ -285,9 +285,9 @@ class CalDAVStore:
         return None
 
     def create(self, cal: str, title: str, day: dt.date) -> str:
-        uid = f"{uuid.uuid4()}@kbkit"
+        uid = f"{uuid.uuid4()}@onething"
         c = self.Calendar()
-        c.add("prodid", "-//kbkit calsync//EN")
+        c.add("prodid", "-//onething calsync//EN")
         c.add("version", "2.0")
         ev = self.Event()
         ev.add("uid", uid)
@@ -544,12 +544,12 @@ def main(argv=None) -> int:
     ap.add_argument("-a", "--apply", action="store_true", help="write the changes (default: show them)")
     ap.add_argument("-c", "--check", action="store_true", help="connect and list the calendars")
     ap.add_argument("-j", "--json", action="store_true", help="planned changes as json (read-only)")
-    ap.add_argument("-r", "--root", type=Path, default=kitconf.ROOT, help="markdown root (default: kbkit.toml root)")
+    ap.add_argument("-r", "--root", type=Path, default=kitconf.ROOT, help="markdown root (default: onething.toml root)")
     ap.add_argument("-V", "--version", action="version", version=f"calsync {VERSION}")
     a = ap.parse_args(argv)
     cfg = dict(kitconf.CAL)
     if not cfg.get("url"):
-        print("calsync: no [cal] section in kbkit.toml (see `calsync --help` · Setup)")
+        print("calsync: no [cal] section in onething.toml (see `calsync --help` · Setup)")
         return 2
     store = CalDAVStore(cfg)
     if a.check:
@@ -560,7 +560,7 @@ def main(argv=None) -> int:
             return 1
         print("calendars: " + ", ".join(names))
         miss = [n for n in store.names if n not in names]
-        print("✔️ the ones in kbkit.toml exist" if not miss else f"✗ missing: {', '.join(miss)}")
+        print("✔️ the ones in onething.toml exist" if not miss else f"✗ missing: {', '.join(miss)}")
         return 1 if miss else 0
     if a.json:
         res = run(a.root, store, cfg, out=lambda *_: None)

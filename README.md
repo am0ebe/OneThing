@@ -1,13 +1,16 @@
-# kbkit
+# onething
 
 **A markdown knowledge base you can drive with your keyboard, your phone and a todo board.**
 
-Point it at a folder of plain `.md` files. kbkit builds a browsable HTML site from it,
+Point it at a folder of plain `.md` files. onething builds a browsable HTML site from it,
 serves it locally with in-place editing, gives you a terminal browser with the same keys,
 and turns your todo files into a calm "today" page (the one thing, then a few more), a board,
 a ranked "what next" pile and a map of everything that is still open.
 
 ![board view of the demo tree](docs/shots/board.png)
+
+> Formerly **kbkit**. The old names (`kbkit` command, `kbkit.toml`, `KBKIT_*` variables) still work
+> for one release and print a hint to rename them.
 
 > **Work in progress — for about three years now.** This is the toolchain I run my own notes,
 > projects and machines on, extracted so others can use it. It changes often; expect sharp
@@ -43,7 +46,7 @@ invented examples: **[the guide](docs/guide.md)**.
   synced by whatever you already use.
 - **Your own disaster recovery and machine setup notes.** Runbooks live next to their todos;
   after a reinstall the notes are files you can read before anything else works, and
-  `kbkit serve` brings the browsable site back in one command.
+  `onething serve` brings the browsable site back in one command.
 - **A home for personal tools.** Each tool is a project folder with notes, a todo file and a
   decision log (`adr.md`); the board shows what is in flight across all of them.
 
@@ -54,7 +57,7 @@ invented examples: **[the guide](docs/guide.md)**.
 | ![dash](docs/shots/dash.png) **dash** — what waits on you, what is in flight, milestones | ![map](docs/shots/map.png) **map** — one dot per open item, by area, zoom and drag |
 | ![chart](docs/shots/chart.png) **charts** — interactive over-time bars (day / week / month, drill in); a one-off page built from generated data | ![board](docs/shots/board.png) **board** — ranked pile, backlog hygiene, per-area cards |
 
-The terminal browser on the same demo tree (`kbkit tui`, zoomed into the blog project):
+The terminal browser on the same demo tree (`onething tui`, zoomed into the blog project):
 
 ```
 ## file [2/8] ##########################################################################
@@ -82,32 +85,32 @@ Needs Python 3.11+ and git. The first build creates its own virtualenv with MkDo
 (under the `work` folder from your config, never inside your notes).
 
 ```sh
-git clone --recurse-submodules https://github.com/am0ebe/kbkit.git
-cd kbkit
-uv tool install .                               # `kbkit` on PATH (or: pipx install .)
+git clone --recurse-submodules https://github.com/am0ebe/onething.git
+cd onething
+uv tool install .                               # `onething` on PATH (or: pipx install .)
 ```
 
-Or run it straight from the clone without installing: `bin/kbkit` (symlink it into
+Or run it straight from the clone without installing: `bin/onething` (symlink it into
 `~/.local/bin` if you like). Already cloned without submodules? `git submodule update --init`
 fetches browsefiles. After a `git pull`, `uv tool install --reinstall .` picks up the changes.
 
-From a clone, `KBKIT_E2E=1 bin/kbkit test` adds an end-to-end check of exactly this: a throwaway home folder,
-`uv tool install`, `kbkit init`, `build` and `serve`, then the pages must answer.
+From a clone, `ONETHING_E2E=1 bin/onething test` adds an end-to-end check of exactly this: a throwaway home folder,
+`uv tool install`, `onething init`, `build` and `serve`, then the pages must answer.
 
 ## Quickstart
 
 ```sh
-kbkit init ~/notes                              # kbkit.toml + a starter tree (never overwrites)
-KBKIT_CONFIG=~/notes/kbkit.toml kbkit serve     # build + serve with editing on http://localhost:8020
-KBKIT_CONFIG=~/notes/kbkit.toml kbkit tui       # the terminal browser
+onething init ~/notes                              # onething.toml + a starter tree (never overwrites)
+ONETHING_CONFIG=~/notes/onething.toml onething serve     # build + serve with editing on http://localhost:8020
+ONETHING_CONFIG=~/notes/onething.toml onething tui       # the terminal browser
 ```
 
-Try the bundled demo first: `KBKIT_CONFIG=demo/kbkit.toml kbkit serve`.
-Running `kbkit` from inside a folder that holds a `kbkit.toml` needs no `KBKIT_CONFIG`.
+Try the bundled demo first: `ONETHING_CONFIG=demo/onething.toml onething serve`.
+Running `onething` from inside a folder that holds a `onething.toml` needs no `ONETHING_CONFIG`.
 
 ## How the files are written
 
-Set your own areas and projects in `kbkit.toml` (see [`kbkit.toml.example`](kbkit.toml.example)).
+Set your own areas and projects in `onething.toml` (see [`onething.toml.example`](onething.toml.example)).
 The leading moji of a todo item is its owner (`🙋` you · `🤖` an agent · `👤` someone else).
 Items in `👀` review carry checkboxes: mechanical checks can be ticked by a tool, judgment
 checks wait for you. Decisions go into a per-project `adr.md`; open ones show up in your inbox.
@@ -117,11 +120,11 @@ The full format — sections, modifiers, tags, review boxes — is in
 
 ## Commands
 
-`kbkit` is the front door; `kbkit <verb> -h` shows each tool's own help.
+`onething` is the front door; `onething <verb> -h` shows each tool's own help.
 
 | verb | what |
 |---|---|
-| `init` | new tree: `kbkit.toml` + one folder per area and project |
+| `init` | new tree: `onething.toml` + one folder per area and project |
 | `config` | where every setting came from |
 | `build` | md tree → staged copy → HTML site → link check |
 | `serve` | build, then serve with search and in-place editing |
@@ -157,7 +160,7 @@ demo/            an invented PARA tree that uses every feature
 tests/           hermetic tests (fake trees in tmp dirs) · JS tests run under jsdom
 ```
 
-`kbkit test` runs everything. The JS tests need jsdom (`npm i --no-save jsdom` in the repo);
+`onething test` runs everything. The JS tests need jsdom (`npm i --no-save jsdom` in the repo);
 without it they are skipped and the summary says so.
 
 ## License

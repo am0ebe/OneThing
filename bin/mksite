@@ -5,7 +5,7 @@ Why: markdown is hard to browse from a phone or another box. One static page per
 file (search, keys, optional in-browser edit), built with a staging firewall so
 only *.md + images ever reach the site.
 
-Settings come from kbkit.toml (see kitconf.py): the source tree (root), the
+Settings come from onething.toml (see kitconf.py): the source tree (root), the
 work dir (stage, built site, venv, edit token), title, areas and projects.
 
 Pipeline:
@@ -32,14 +32,14 @@ Usage:
   mksite --static        serve the built site via kbserve: static files + /api
                          full-text grep + edit/capture (token) + rebuild on change
   mksite --edit-token    create/print the edit token + a link that hands it over
-  mksite -a HOST:PORT    bind addr for serve/watch/static (default: kbkit.toml)
-  mksite --install       systemd --user units: kbkit-build timer + kbkit-serve service
+  mksite -a HOST:PORT    bind addr for serve/watch/static (default: onething.toml)
+  mksite --install       systemd --user units: onething-build timer + onething-serve service
   mksite --uninstall     remove both
   mksite --open          build, then open site/index.html in the browser
   mksite --no-verify     just stage + build
   mksite --quiet         less chatter
 
-Env: KBKIT_CONFIG (toml) - KBKIT_ROOT - KBKIT_WORK - KBKIT_VENV (use this venv
+Env: ONETHING_CONFIG (toml) - ONETHING_ROOT - ONETHING_WORK - ONETHING_VENV (use this venv
 instead of <work>/.venv; created from site/requirements.lock when missing).
 
 Exit: 0 ok - 1 broken md/html links - 2 build failed - 3 staging/privacy abort.
@@ -72,7 +72,7 @@ ROOT = kitconf.ROOT
 WORK = kitconf.WORK
 STAGE = kitconf.STAGE
 SITE = kitconf.SITE
-VENV = Path(os.environ["KBKIT_VENV"]).expanduser().resolve() if os.environ.get("KBKIT_VENV") else kitconf.VENV
+VENV = Path(os.environ["ONETHING_VENV"]).expanduser().resolve() if os.environ.get("ONETHING_VENV") else kitconf.VENV
 TOKEN = kitconf.TOKEN
 TITLE = kitconf.TITLE
 PD = kitconf.PROJECTS_DIR
@@ -91,7 +91,7 @@ REQ = KBSITE / "requirements.lock"
 # mkdocs-material prints a "MkDocs 2.0" incompatibility banner on every build; we are
 # pinned to mkdocs<2, so silence it for every mkdocs invocation (build + serve).
 os.environ.setdefault("NO_MKDOCS_2_WARNING", "1")
-os.environ["KBKIT_ROOT"] = str(ROOT)    # the mkdocs hook reads it (abs-path links -> page-relative)
+os.environ["ONETHING_ROOT"] = str(ROOT)    # the mkdocs hook reads it (abs-path links -> page-relative)
 
 try:                                    # one pruning rule for the site, search, and the edit api
     from kbserve import repo_ignored, PRUNE_DIRS
@@ -1074,7 +1074,7 @@ def _check_url(url: str, timeout: float = 12.0) -> tuple[str, int | str]:
     import urllib.request
     import urllib.error
     req = urllib.request.Request(url, method="HEAD",
-                                 headers={"User-Agent": "kbkit-linkcheck/1.0"})
+                                 headers={"User-Agent": "onething-linkcheck/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return url, r.status
@@ -1083,7 +1083,7 @@ def _check_url(url: str, timeout: float = 12.0) -> tuple[str, int | str]:
             try:
                 req2 = urllib.request.Request(
                     url, method="GET",
-                    headers={"User-Agent": "kbkit-linkcheck/1.0", "Range": "bytes=0-0"})
+                    headers={"User-Agent": "onething-linkcheck/1.0", "Range": "bytes=0-0"})
                 with urllib.request.urlopen(req2, timeout=timeout) as r:
                     return url, r.status
             except Exception as e2:
@@ -1141,15 +1141,15 @@ def check_online(limit: int, strict: bool) -> int:
     return len(dead) if strict else 0
 
 
-# ── scheduling (systemd user units: kbkit-build timer + kbkit-serve service) ──
+# ── scheduling (systemd user units: onething-build timer + onething-serve service) ──
 SYSTEMD_USER = Path.home() / ".config" / "systemd" / "user"
-BUILD_SERVICE = SYSTEMD_USER / "kbkit-build.service"
-BUILD_TIMER = SYSTEMD_USER / "kbkit-build.timer"
-SERVE_SERVICE = SYSTEMD_USER / "kbkit-serve.service"
+BUILD_SERVICE = SYSTEMD_USER / "onething-build.service"
+BUILD_TIMER = SYSTEMD_USER / "onething-build.timer"
+SERVE_SERVICE = SYSTEMD_USER / "onething-serve.service"
 
 def _unit_env() -> str:
     """Environment= line so the units find the same settings as this run."""
-    return f"Environment=KBKIT_CONFIG={kitconf.CONFIG_FILE}\n" if kitconf.CONFIG_FILE else ""
+    return f"Environment=ONETHING_CONFIG={kitconf.CONFIG_FILE}\n" if kitconf.CONFIG_FILE else ""
 
 def install_units(addr: str, interval: str = "daily") -> int:
     """Write + enable a systemd --user rebuild timer and an always-on serve service.
@@ -1157,7 +1157,7 @@ def install_units(addr: str, interval: str = "daily") -> int:
     self_path = Path(__file__).resolve()
     SYSTEMD_USER.mkdir(parents=True, exist_ok=True)
     BUILD_SERVICE.write_text(f"""[Unit]
-Description=Rebuild the kbkit site (mksite)
+Description=Rebuild the onething site (mksite)
 After=network-online.target
 
 [Service]
@@ -1169,7 +1169,7 @@ Nice=10
 SuccessExitStatus=1
 """)
     BUILD_TIMER.write_text(f"""[Unit]
-Description=Periodic kbkit site rebuild
+Description=Periodic onething site rebuild
 
 [Timer]
 OnCalendar={interval}
@@ -1180,7 +1180,7 @@ RandomizedDelaySec=120
 WantedBy=timers.target
 """)
     SERVE_SERVICE.write_text(f"""[Unit]
-Description=Serve the kbkit site (mksite --static)
+Description=Serve the onething site (mksite --static)
 After=network-online.target
 
 [Service]
@@ -1192,23 +1192,27 @@ RestartSec=5
 WantedBy=default.target
 """)
     print(green(f"wrote {BUILD_SERVICE.name} + {BUILD_TIMER.name} (OnCalendar={interval}) + {SERVE_SERVICE.name} (addr={addr})"))
+    old = [u for u in ("kbkit-build.timer", "kbkit-serve.service") if (SYSTEMD_USER / u).exists()]
+    if old:                                      # renamed from kbkit: the old units would serve the same port
+        print(yellow("old kbkit units found (the tool is onething now), stop them first:"))
+        print(dim(f"  systemctl --user disable --now {' '.join(old)}"))
     if subprocess.run(["systemctl", "--user", "daemon-reload"]).returncode != 0:
         print(yellow("systemctl --user not available - units written, enable manually:"))
-        print(dim("  systemctl --user enable --now kbkit-build.timer kbkit-serve.service"))
+        print(dim("  systemctl --user enable --now onething-build.timer onething-serve.service"))
         return 0
-    subprocess.run(["systemctl", "--user", "enable", "kbkit-build.timer", "kbkit-serve.service"], check=False)
-    subprocess.run(["systemctl", "--user", "restart", "kbkit-build.timer", "kbkit-serve.service"], check=False)
-    print(green("enabled kbkit-build.timer + kbkit-serve.service.") + dim("  status: systemctl --user status kbkit-serve"))
+    subprocess.run(["systemctl", "--user", "enable", "onething-build.timer", "onething-serve.service"], check=False)
+    subprocess.run(["systemctl", "--user", "restart", "onething-build.timer", "onething-serve.service"], check=False)
+    print(green("enabled onething-build.timer + onething-serve.service.") + dim("  status: systemctl --user status onething-serve"))
     print(dim("  serve while logged out? `loginctl enable-linger $USER`"))
     return 0
 
 def uninstall_units() -> int:
-    subprocess.run(["systemctl", "--user", "disable", "--now", "kbkit-build.timer", "kbkit-serve.service"], check=False)
+    subprocess.run(["systemctl", "--user", "disable", "--now", "onething-build.timer", "onething-serve.service"], check=False)
     for f in (BUILD_TIMER, BUILD_SERVICE, SERVE_SERVICE):
         if f.exists():
             f.unlink()
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
-    print(green("removed kbkit-build.timer + kbkit-build.service + kbkit-serve.service"))
+    print(green("removed onething-build.timer + onething-build.service + onething-serve.service"))
     return 0
 
 
@@ -1220,7 +1224,7 @@ def serve_static(addr: str) -> int:
         print(red(f"no build at {SITE} - run `mksite` first")); return 2
     import kbserve
     if kitconf.CONFIG_FILE:                      # the rebuild subprocess must see the same settings
-        os.environ["KBKIT_CONFIG"] = str(kitconf.CONFIG_FILE)
+        os.environ["ONETHING_CONFIG"] = str(kitconf.CONFIG_FILE)
     # nice'd: a save / sync batch triggers a ~15s build - never let it compete with the desktop
     rebuild = ["nice", "-n", "10", sys.executable, str(Path(__file__).resolve()), "--quiet", "--no-verify"]
     return kbserve.serve(SITE, ROOT, TOKEN, addr, rebuild)
@@ -1319,12 +1323,12 @@ def main() -> int:
     ap.add_argument("-s", "--static", action="store_true",
                     help="serve the built site via kbserve (no mkdocs; for always-on)")
     ap.add_argument("-a", "--addr", default=kitconf.ADDR, metavar="HOST:PORT",
-                    help=f"bind addr for --serve/--watch/--static (default {kitconf.ADDR}, from kbkit.toml)")
+                    help=f"bind addr for --serve/--watch/--static (default {kitconf.ADDR}, from onething.toml)")
     ap.add_argument("-o", "--open", action="store_true", help="open site/index.html")
     ap.add_argument("-X", "--no-verify", action="store_true", help="skip link checks")
     ap.add_argument("-q", "--quiet", action="store_true", help="less chatter")
     ap.add_argument("-i", "--install", metavar="WHEN", nargs="?", const="daily",
-                    help="install systemd --user units: kbkit-build timer (OnCalendar, default daily) + kbkit-serve service")
+                    help="install systemd --user units: onething-build timer (OnCalendar, default daily) + onething-serve service")
     ap.add_argument("-u", "--uninstall", action="store_true", help="remove the timer + serve units")
     ap.add_argument("-k", "--edit-token", action="store_true",
                     help="create/print the token that unlocks in-browser edit + capture")

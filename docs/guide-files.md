@@ -9,7 +9,7 @@ file is for and how I use it.
 
 ```
 notes/
-├── kbkit.toml               areas, projects, owner marks, host, port
+├── onething.toml               areas, projects, owner marks, host, port
 ├── index.md                 home page (the site generates one if missing)
 ├── inbox.md                 capture: anything, unsorted, filed weekly
 ├── home/                    an area
@@ -80,7 +80,7 @@ editor, in the browser (hold a bullet, pick a section) or by dragging on the map
 ### Backlog order is the priority
 
 There is no priority field. **The top of `🔵` is what I committed to next**; position is the
-priority. Grooming the backlog means reordering lines, and `kbkit bl sort` does a first pass
+priority. Grooming the backlog means reordering lines, and `onething bl sort` does a first pass
 for me: lines I pinned with `‼️` stay on top in my order, then agent work ranked by value per
 size, then the things only I can do, then the blocked, then the untagged.
 
@@ -89,7 +89,7 @@ size, then the things only I can do, then the blocked, then the untagged.
 When something is built it does not go to done — it goes to `👀` with one box per check.
 `🤖` boxes are mechanical (tests green, file exists) and an agent or script ticks them.
 `🙋` boxes are judgment only (does it read right, does it feel right) and only I tick them.
-When every box is ticked, `kbkit tidy` moves the item to `✔️` and stamps the date.
+When every box is ticked, `onething tidy` moves the item to `✔️` and stamps the date.
 
 ## Every emoji in one table
 
@@ -106,7 +106,7 @@ Most lines need none of these. They are for exceptions, and the tools read only 
 | `✔️` | section | done, never deleted | tidy |
 | `💭` | section | someday / ideas; never counts as open | — |
 | `🔁` | line start | habit: lives in `⏳`, never finishes | skipped by pile, needs, board, map |
-| `🙋` | owner | me: only I can move this (set by `owner` in `kbkit.toml`) | needs, pile |
+| `🙋` | owner | me: only I can move this (set by `owner` in `onething.toml`) | needs, pile |
 | `🤖` | owner | an agent or a script can do it | pile, bl |
 | `👤` | owner | another person | board |
 | `🫴` | inbox | "your turn": built, waiting for my verdict | needs |

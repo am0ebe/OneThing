@@ -1,6 +1,6 @@
 # Architecture
 
-kbkit is a stack of small tools around one folder of plain markdown. Nothing is stored
+onething is a stack of small tools around one folder of plain markdown. Nothing is stored
 anywhere else: every page, board and list is computed from the `.md` files, and every
 edit — from an editor, the browser or the terminal browser — lands back in those files.
 
@@ -12,17 +12,17 @@ format itself is in [docs/md-spec.md](docs/md-spec.md).
 
 | layer | what it is | lives in | you touch it by |
 |---|---|---|---|
-| **content** | a PARA folder tree of `.md` files: areas, projects, todo files, notes, decision logs | your notes folder (`root` in `kbkit.toml`) | any text editor |
-| **sync** | copies the tree between your devices (phone gets the markdown only) | outside kbkit — any peer-to-peer or cloud file sync | set up once |
+| **content** | a PARA folder tree of `.md` files: areas, projects, todo files, notes, decision logs | your notes folder (`root` in `onething.toml`) | any text editor |
+| **sync** | copies the tree between your devices (phone gets the markdown only) | outside onething — any peer-to-peer or cloud file sync | set up once |
 | **history** | one git repository per project (and one for the tree itself, if you like) | your notes folder | `git` |
-| **config** | areas, projects, owner marks, host, port, private areas | `kbkit.toml` → `bin/kitconf.py` → `bin/tags.py` | editing `kbkit.toml` |
-| **build** | md tree → staging copy → static HTML site with search, then a link check | `bin/mksite` · `site/` (MkDocs Material template, build hook, theme, front-end JS) | `kbkit build` |
-| **serve** | static file server plus a small edit API, guarded by a token and a bind address | `bin/kbserve.py` · `bin/kbitems.py` | `kbkit serve` |
+| **config** | areas, projects, owner marks, host, port, private areas | `onething.toml` → `bin/kitconf.py` → `bin/tags.py` | editing `onething.toml` |
+| **build** | md tree → staging copy → static HTML site with search, then a link check | `bin/mksite` · `site/` (MkDocs Material template, build hook, theme, front-end JS) | `onething build` |
+| **serve** | static file server plus a small edit API, guarded by a token and a bind address | `bin/kbserve.py` · `bin/kbitems.py` | `onething serve` |
 | **edit** | three ways in: the file in your editor · in-place edit in the browser · `e` in the terminal browser | editor · `site/assets/kb_edit.js` · browsefiles | — |
-| **views** | generated pages: today, dash, board, map; terminal lists: today, pile, needs | `bin/kbpages.py` · `bin/deck_lib.py` · `bin/today.py` · `bin/pile.py` · `bin/mkdeck` | browser · `kbkit today` · `kbkit next` · `kbkit needs` |
-| **tools** | todo hygiene and checks: backlog sort and lint, tidy finished reviews, link audit, page links | `bin/bltool` · `bin/todo_tidy` · `bin/chklinks.py` · `bin/kblink` | `kbkit bl` · `kbkit tidy` · `kbkit links` · `kbkit link` |
-| **calendar** | dated todo lines ⬄ a CalDAV calendar, both ways (the phone sees it through DAVx5 or iOS) | `bin/calsync.py` · `[cal]` in `kbkit.toml` | `kbkit cal` |
-| **terminal** | browsefiles, a curses browser that walks the tree by area | `tui/browsefiles` (its own repository, pinned as a submodule) | `kbkit tui` |
+| **views** | generated pages: today, dash, board, map; terminal lists: today, pile, needs | `bin/kbpages.py` · `bin/deck_lib.py` · `bin/today.py` · `bin/pile.py` · `bin/mkdeck` | browser · `onething today` · `onething next` · `onething needs` |
+| **tools** | todo hygiene and checks: backlog sort and lint, tidy finished reviews, link audit, page links | `bin/bltool` · `bin/todo_tidy` · `bin/chklinks.py` · `bin/kblink` | `onething bl` · `onething tidy` · `onething links` · `onething link` |
+| **calendar** | dated todo lines ⬄ a CalDAV calendar, both ways (the phone sees it through DAVx5 or iOS) | `bin/calsync.py` · `[cal]` in `onething.toml` | `onething cal` |
+| **terminal** | browsefiles, a curses browser that walks the tree by area | `tui/browsefiles` (its own repository, pinned as a submodule) | `onething tui` |
 
 One parser reads every todo file (`bin/todo_md.py`), and one module holds every symbol
 (`bin/tags.py`). Change a section emoji there and the site, the board, the pile and the
@@ -82,7 +82,7 @@ flowchart LR
 
 ## Serve and security
 
-- Binds to `127.0.0.1` unless you set `host` in `kbkit.toml`.
+- Binds to `127.0.0.1` unless you set `host` in `onething.toml`.
 - Reading is open to whoever can reach the port; **editing needs a token** stored in
   `<work>/edit_token`. A browser on the same machine picks it up by itself; another device
   gets it once through a link. Delete the file and editing is off.
@@ -95,8 +95,8 @@ flowchart LR
 ## Repository map
 
 ```
-bin/kbkit           front door: kbkit <verb> runs the matching tool
-bin/kitconf.py      reads kbkit.toml (the only place your layout lives)
+bin/onething           front door: onething <verb> runs the matching tool
+bin/kitconf.py      reads onething.toml (the only place your layout lives)
 bin/tags.py         every symbol: sections, modifiers, owner marks
 bin/todo_md.py      the one todo parser: sections, items, spans
 bin/mksite          build: stage -> mkdocs -> verify
@@ -133,9 +133,10 @@ tooling and browsefiles. Dates are first appearance in git; counts are commits p
 | 2026-11-27 | map and pile: one dot per open item; one ranked list |
 | 2026-11-28 | edit any bullet from the map or any page (one-line patches, undo) |
 | 2026-11-29 | one shared todo parser |
-| 2026-12-11 | kbkit: extracted, generalized, demo tree, fresh history |
+| 2026-12-11 | onething: extracted, generalized, demo tree, fresh history |
 | 2026-12-21 | today: the one most important line, then nine, on one calm screen |
 | 2026-12-21 | calendar: dated lines and a CalDAV calendar in step, both ways |
+| 2026-12-21 | renamed kbkit -> onething (command, package, config file, env vars, units); old names read for one release |
 
 Commits per month:
 

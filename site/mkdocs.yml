@@ -1,13 +1,13 @@
-# mkdocs.yml - canonical config for the kbkit site build.
+# mkdocs.yml - canonical config for the onething site build.
 # mksite renders it to <work>/mkdocs.yml: site_name / site_author / docs_dir / site_dir are
-# filled from kbkit.toml and a generated `nav:` block + the hook are appended.
+# filled from onething.toml and a generated `nav:` block + the hook are appended.
 #
 # WHY a stage dir: your tree may hold venvs, databases, binaries, and symlinks that point
 # outside it. mkdocs walks docs_dir following symlinks, so pointing it straight at the
 # tree is slow and a leak hazard. `mksite` copies ONLY *.md + images into the stage,
 # never following a symlink, so nothing outside the tree can reach the site.
 
-site_name: "kbkit"
+site_name: "onething"
 site_author: ""
 site_url: ""
 docs_dir: stage

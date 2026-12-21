@@ -1,17 +1,17 @@
-"""tags — the symbol + layout SSOT every kbkit tool reads.
+"""tags — the symbol + layout SSOT every onething tool reads.
 
 Two halves:
-  * layout (areas, projects, emoji, labels)  -> comes from kbkit.toml via kitconf
+  * layout (areas, projects, emoji, labels)  -> comes from onething.toml via kitconf
   * the todo format (section order, modifiers, inbox kinds) -> fixed here, see docs/md-spec.md
 Change a symbol here and the site, the board, the pile and the tests follow.
 """
 import kitconf
 
-# ── layout (from kbkit.toml) ────────────────────────────────────────────────
+# ── layout (from onething.toml) ────────────────────────────────────────────────
 # area code = its top-level folder name · project name = its folder under <projects_dir>/
 AREA_MAP = {code: emoji for code, emoji, _, _ in kitconf.AREAS}
 TAG_MAP = {**AREA_MAP, **{name: emoji for name, emoji, _, _ in kitconf.PROJECTS}}
-TAG_TO_CODE: dict = {}                      # tag == code in kbkit (kept for callers that map)
+TAG_TO_CODE: dict = {}                      # tag == code in onething (kept for callers that map)
 AREA_ORDER = [code for code, *_ in kitconf.AREAS]
 PROJECT_ORDER = [name for name, _, _, parked in kitconf.PROJECTS if not parked]
 PARKED = [name for name, _, _, parked in kitconf.PROJECTS if parked]

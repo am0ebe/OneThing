@@ -22,8 +22,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="kbitems-test-"))
-(TMP / "kbkit.toml").write_text('owner = "🙋"\nothers = ["🤖", "👤"]\n[areas]\nhome = "🏠"\n[projects]\ngarden = "🌱"\n')
-os.environ.update(KBKIT_CONFIG=str(TMP / "kbkit.toml"), KBKIT_ROOT=str(TMP / "root"), KBKIT_WORK=str(TMP / "work"))
+(TMP / "onething.toml").write_text('owner = "🙋"\nothers = ["🤖", "👤"]\n[areas]\nhome = "🏠"\n[projects]\ngarden = "🌱"\n')
+os.environ.update(ONETHING_CONFIG=str(TMP / "onething.toml"), ONETHING_ROOT=str(TMP / "root"), ONETHING_WORK=str(TMP / "work"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
 import kbitems as K  # noqa: E402
 import kbserve  # noqa: E402

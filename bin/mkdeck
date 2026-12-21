@@ -3,15 +3,15 @@
 
 Why: 1 overview page of what is on your plate, built from the todos so it can't rot.
 What: dash md (tiles -> board · doing per area · finite projects) · logic = deck_lib.py
-      private areas (kbkit.toml `private_areas`) = counts only, no text
+      private areas (onething.toml `private_areas`) = counts only, no text
 
   mkdeck                  print the dash page md to stdout
   mkdeck -o, --out FILE   write it to FILE instead (e.g. into a folder you sync)
-  mkdeck -g, --root DIR   another md tree (default: kbkit.toml root)
+  mkdeck -g, --root DIR   another md tree (default: onething.toml root)
   needs  (= mkdeck -n, --needs)   📥 inbox in the terminal · `needs --help`
 
 Owner: the leading moji run of an item is its owner. In project boards only items you own
-(kbkit.toml `owner`) and the review column count as yours; life areas count every ⏳ / ‼️ item.
+(onething.toml `owner`) and the review column count as yours; life areas count every ⏳ / ‼️ item.
 ‼️ = "more important" modifier on a 🔵 line · committed = top of 🔵.
 """
 # cli_lint: dflt-ok bare run = print the dash page (writes nothing unless -o is given)

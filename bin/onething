@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""kbkit — one front door for every kbkit tool: `kbkit <verb> [args]` runs the matching bin, nothing moves.
+"""onething — one front door for every onething tool: `onething <verb> [args]` runs the matching bin, nothing moves.
 
 Why: one name to remember instead of ten, and one help page that groups them by job.
-What: `kbkit` or `kbkit -h` = the verbs · `kbkit <verb> -h` = that tool's own help · `kbkit st` = a short status card.
+What: `onething` or `onething -h` = the verbs · `onething <verb> -h` = that tool's own help · `onething st` = a short status card.
 Examples:
-  kbkit init my-notes            # start a new tree: kbkit.toml + templates, never overwrites a file
-  kbkit config                   # where every setting comes from
-  kbkit build                    # markdown tree -> html site
-  kbkit serve                    # build, then serve it live (edit API only with a token file)
-  kbkit today                    # the one thing to do today, then a few more
-  kbkit next                     # the ranked "what to do next" list
-  kbkit cal                      # what would change between ## 📆 lines and your calendar
-  kbkit test                     # run every test, one line each
+  onething init my-notes            # start a new tree: onething.toml + templates, never overwrites a file
+  onething config                   # where every setting comes from
+  onething build                    # markdown tree -> html site
+  onething serve                    # build, then serve it live (edit API only with a token file)
+  onething today                    # the one thing to do today, then a few more
+  onething next                     # the ranked "what to do next" list
+  onething cal                      # what would change between ## 📆 lines and your calendar
+  onething test                     # run every test, one line each
 """
 import os
 import shutil
@@ -26,7 +26,7 @@ REPO = BIN.parent
 
 # verb -> (group, argv prefix (relative = BIN), what) · order = help order
 VERBS = [
-    ("init", "start", None, "new tree in a folder: kbkit.toml + one folder per area and project (never overwrites)"),
+    ("init", "start", None, "new tree in a folder: onething.toml + one folder per area and project (never overwrites)"),
     ("config", "start", None, "print the settings in use and where each came from"),
     ("build", "site", ["mksite"], "markdown tree -> html site (mksite)"),
     ("serve", "site", ["mksite", "--static"], "build, then serve with search + in-place edit (kbserve)"),
@@ -48,19 +48,19 @@ GROUPS = {"start": "start", "site": "site", "todos": "todos", "dash": "dashboard
 
 def usage(out=sys.stdout):
     print(__doc__.split("\nWhy:")[0].strip(), file=out)
-    print("\nusage: kbkit <verb> [args]   ·   -h, --help this   ·   -V, --version\n", file=out)
+    print("\nusage: onething <verb> [args]   ·   -h, --help this   ·   -V, --version\n", file=out)
     grp = None
     for v, g, _, what in VERBS:
         if g != grp:
             print(f"  {GROUPS[g]}", file=out)
             grp = g
         print(f"    {v:7} {what}", file=out)
-    print("\n`kbkit <verb> -h` shows that tool's own help.", file=out)
+    print("\n`onething <verb> -h` shows that tool's own help.", file=out)
     print("Examples:" + __doc__.split("Examples:")[1].rstrip(), file=out)
 
 
 def run(argv):
-    """exec a kbkit bin (relative = BIN) · never returns"""
+    """exec a onething bin (relative = BIN) · never returns"""
     p = BIN / argv[0]
     exe = str(p) if p.exists() else (shutil.which(argv[0]) or argv[0])
     os.execvp(exe, [exe, *argv[1:]])
@@ -85,23 +85,23 @@ def _write_new(path, text, report):
 
 def cmd_init(args):
     if args and args[0] in ("-h", "--help"):
-        print("usage: kbkit init [DIR]\n\nCreate a starter tree in DIR (default: current directory):\n"
-              "  kbkit.toml            copied from kbkit.toml.example (kept if it exists)\n"
+        print("usage: onething init [DIR]\n\nCreate a starter tree in DIR (default: current directory):\n"
+              "  onething.toml            copied from onething.toml.example (kept if it exists)\n"
               "  index.md · inbox.md   home page and inbox\n"
               "  <area>/               todo_<area>.md + notes_<area>.md for every [areas] entry\n"
               "  pr/<name>/            todo, notes, ref.md and adr.md for every [projects] entry\n"
-              "Existing files are never overwritten. Edit kbkit.toml first if you want other areas.")
+              "Existing files are never overwritten. Edit onething.toml first if you want other areas.")
         return 0
     import tomllib
     target = Path(args[0] if args else ".").expanduser().resolve()
     tpl = REPO / "templates"
     if not tpl.is_dir():
-        print(f"kbkit init: templates not found at {tpl}", file=sys.stderr)
+        print(f"onething init: templates not found at {tpl}", file=sys.stderr)
         return 1
     target.mkdir(parents=True, exist_ok=True)
     rep = {"new": [], "kept": []}
-    cfg_file = target / "kbkit.toml"
-    example = REPO / "kbkit.toml.example"
+    cfg_file = target / "onething.toml"
+    example = REPO / "onething.toml.example"
     if example.is_file():
         _write_new(cfg_file, example.read_text(), rep)
     cfg = tomllib.loads(cfg_file.read_text()) if cfg_file.is_file() else {}
@@ -129,8 +129,8 @@ def cmd_init(args):
         _write_new(d / f"notes_{name}.md", _fill(read("notes.md"), **kw), rep)
         _write_new(d / "ref.md", _fill(read("ref.md"), **kw), rep)
         _write_new(d / "adr.md", _fill(read("adr.md"), **kw), rep)
-    a_lines = "\n".join(line(c, v, f"{c}/notes_{c}.md") for c, v in areas.items()) or "- (add areas in kbkit.toml)"
-    p_lines = "\n".join(line(n, v, f"{pdir}/{n}/ref.md") for n, v in projects.items()) or "- (add projects in kbkit.toml)"
+    a_lines = "\n".join(line(c, v, f"{c}/notes_{c}.md") for c, v in areas.items()) or "- (add areas in onething.toml)"
+    p_lines = "\n".join(line(n, v, f"{pdir}/{n}/ref.md") for n, v in projects.items()) or "- (add projects in onething.toml)"
     _write_new(target / "index.md", _fill(read("index.md"), title=cfg.get("title", "My notes"),
                                           areas=a_lines, projects=p_lines), rep)
     _write_new(target / "inbox.md", "# inbox\n\nRaw inbox. Dump anything here, file it into the right folder later.\n", rep)
@@ -140,18 +140,18 @@ def cmd_init(args):
         print(f"  = {p.relative_to(target)} (exists, kept)")
     print(f"\n{len(rep['new'])} created · {len(rep['kept'])} kept in {target}")
     print("\nNext steps:\n"
-          f"  1. cd {target}  and edit kbkit.toml (title, areas, projects, work dir)\n"
-          "  2. kbkit config          check the settings\n"
-          "  3. kbkit next            see the ranked list (fill the todo files first)\n"
-          "  4. kbkit build           build the site, then: kbkit serve\n"
-          "  Format rules: docs/md-spec.md in the kbkit repo.")
+          f"  1. cd {target}  and edit onething.toml (title, areas, projects, work dir)\n"
+          "  2. onething config          check the settings\n"
+          "  3. onething next            see the ranked list (fill the todo files first)\n"
+          "  4. onething build           build the site, then: onething serve\n"
+          "  Format rules: docs/md-spec.md in the onething repo.")
     return 0
 
 
 # ── config · st ─────────────────────────────────────────────────────────────
 def cmd_config(args):
     if args and args[0] in ("-h", "--help"):
-        print("usage: kbkit config\n\nPrint the settings in use (kbkit.toml + env overrides) and where each came from.")
+        print("usage: onething config\n\nPrint the settings in use (onething.toml + env overrides) and where each came from.")
         return 0
     import kitconf
     print(kitconf.describe())
@@ -163,12 +163,12 @@ BF = REPO / "tui" / "browsefiles" / "bin" / "browsefiles.py"
 
 
 def browse_conf(kitconf):
-    """kbkit.toml -> a browsefiles conf: [all] = every todo (Enter zooms into its folder) ·
+    """onething.toml -> a browsefiles conf: [all] = every todo (Enter zooms into its folder) ·
     one [section] per area / project = its md files, ^all = zoom back out."""
     root = kitconf.ROOT
     dirs = [(c, e, root / c) for c, e, _, _ in kitconf.AREAS]
     dirs += [(n, e, root / kitconf.PROJECTS_DIR / n) for n, e, _, _ in kitconf.PROJECTS]
-    out = ["# generated by `kbkit tui` from kbkit.toml - edits are overwritten", "[all]"]
+    out = ["# generated by `onething tui` from onething.toml - edits are overwritten", "[all]"]
     out += [str(root / f) for f in ("index.md", "inbox.md") if (root / f).is_file()]
     for code, _, d in dirs:
         out.append(f"{d}/todo_{code}.md > {code}")
@@ -179,9 +179,9 @@ def browse_conf(kitconf):
 
 def cmd_tui(args):
     if args and args[0] in ("-h", "--help"):
-        print("usage: kbkit tui\n\nTerminal browser (browsefiles, a git submodule in tui/browsefiles):\n"
+        print("usage: onething tui\n\nTerminal browser (browsefiles, a git submodule in tui/browsefiles):\n"
               "every todo file first, Enter zooms into that area's notes, the same keys as the site.\n"
-              "The browse conf is generated from kbkit.toml into <work>/browse.conf on every start.\n"
+              "The browse conf is generated from onething.toml into <work>/browse.conf on every start.\n"
               "Missing? git submodule update --init")
         return 0
     if not BF.is_file():
@@ -191,7 +191,7 @@ def cmd_tui(args):
     conf = kitconf.WORK / "browse.conf"
     conf.parent.mkdir(parents=True, exist_ok=True)
     conf.write_text(browse_conf(kitconf), encoding="utf-8")
-    # browsefiles settings from kbkit.toml · a BF_* var you set yourself wins
+    # browsefiles settings from onething.toml · a BF_* var you set yourself wins
     for k, v in {"BF_ROOT": kitconf.ROOT, "BF_KBLINK": BIN / "kblink",
                  "BF_SCRAPS": "inbox.md", "BF_TAGS_DIR": BIN}.items():
         os.environ.setdefault(k, str(v))
@@ -202,7 +202,7 @@ def cmd_tui(args):
 def cmd_serve(args):
     """build -> make sure the edit token exists -> serve the site + edit API (kbserve)."""
     if args and args[0] in ("-h", "--help"):
-        print("usage: kbkit serve [-a HOST:PORT]\n\n"
+        print("usage: onething serve [-a HOST:PORT]\n\n"
               "Build the site, create the edit token once (WORK/edit_token), then serve it with kbserve:\n"
               "static pages + search + in-place edit + 🖊️ capture, rebuild on every save.\n"
               "A browser on this machine gets the token by itself; other devices open the link\n"
@@ -218,19 +218,19 @@ def cmd_serve(args):
 
 def cmd_st(args):
     if args and args[0] in ("-h", "--help"):
-        print("usage: kbkit st\n\nShort status: config file · site built? · server up on the configured url?")
+        print("usage: onething st\n\nShort status: config file · site built? · server up on the configured url?")
         return 0
     import kitconf
     rows = [f"config  {kitconf.CONFIG_FILE or '(none found, defaults)'}",
             f"root    {kitconf.ROOT}" + ("" if kitconf.ROOT.is_dir() else "  ❌ missing")]
     idx = kitconf.SITE / "index.html"
-    rows.append(f"site    {'built ' + _ago(idx) if idx.is_file() else 'not built -> kbkit build'}")
+    rows.append(f"site    {'built ' + _ago(idx) if idx.is_file() else 'not built -> onething build'}")
     try:
         with urllib.request.urlopen(kitconf.URL + "/api/ping", timeout=2) as r:
             up = r.status == 200
     except Exception:                            # noqa: BLE001 — any failure = "down"
         up = False
-    rows.append(f"server  {'up at ' + kitconf.URL if up else 'down -> kbkit serve'}")
+    rows.append(f"server  {'up at ' + kitconf.URL if up else 'down -> onething serve'}")
     print("\n".join(rows))
     return 0
 
@@ -259,8 +259,8 @@ def _node_ok():
 
 def cmd_test(args):
     if args and args[0] in ("-h", "--help"):
-        print("usage: kbkit test [NAME ...]\n\nRun tests/test_*.py (python) and tests/test_*.mjs (node + jsdom), one line each.\n"
-              "NAME = substring filter (kbkit test pile). rc 1 if any test fails.\n"
+        print("usage: onething test [NAME ...]\n\nRun tests/test_*.py (python) and tests/test_*.mjs (node + jsdom), one line each.\n"
+              "NAME = substring filter (onething test pile). rc 1 if any test fails.\n"
               "Node tests are skipped (a warning, not a failure) when node or jsdom is missing.")
         return 0
     tdir = REPO / "tests"
@@ -271,7 +271,7 @@ def cmd_test(args):
         print("no tests found")
         return 1
     node = _node_ok() if any(p.suffix == ".mjs" for p in files) else False
-    env = {k: v for k, v in os.environ.items() if not k.startswith("KBKIT_") or k == "KBKIT_E2E"}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ONETHING_") or k == "ONETHING_E2E"}
     bad = skipped = 0
     for p in files:
         if p.suffix == ".mjs":
@@ -295,7 +295,7 @@ def cmd_test(args):
         else:
             bad += 1
             print(f"❌ {p.name} (rc {rc}) {tail[0][:100]}")
-    note = (f" · ⚠️ {skipped} skipped (jsdom: `npm i --no-save jsdom` or NODE_PATH · install e2e: KBKIT_E2E=1)"
+    note = (f" · ⚠️ {skipped} skipped (jsdom: `npm i --no-save jsdom` or NODE_PATH · install e2e: ONETHING_E2E=1)"
             if skipped else "")
     print(f"\n{'❌ ' + str(bad) + ' failed' if bad else '✔️ all pass'}{note}")
     return 1 if bad else 0
@@ -306,12 +306,12 @@ def main(a):
         usage()
         return 0
     if a[0] in ("-V", "--version"):
-        print(f"kbkit {VERSION}")
+        print(f"onething {VERSION}")
         return 0
     v, rest = a[0], a[1:]
     hit = next((x for x in VERBS if x[0] == v), None)
     if not hit:
-        print(f"kbkit: unknown verb '{v}'\n", file=sys.stderr)
+        print(f"onething: unknown verb '{v}'\n", file=sys.stderr)
         usage(sys.stderr)
         return 2
     own = {"init": cmd_init, "config": cmd_config, "st": cmd_st, "test": cmd_test, "serve": cmd_serve, "tui": cmd_tui}

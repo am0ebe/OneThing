@@ -3,7 +3,7 @@
 
 Why: a long backlog is noise on a tired day. This shows the most important open line,
 then a few behind it, and leaves everything else where it is: in the files, out of sight.
-What: reads the todo files under the kbkit root (same items and tags as `kbkit next`) · read-only.
+What: reads the todo files under the onething root (same items and tags as `onething next`) · read-only.
 How it picks (tags on the item line, never guessed):
   1. due     ⏰ @MMDD today or within 7 days                    soonest first, ⭐ first on a tie
              then over by up to 7 days                          most recent first (still worth saving)
@@ -186,7 +186,7 @@ def main(argv=None) -> int:
     ap.add_argument("-n", "--num", type=int, default=N, help=f"rows including the one (default {N})")
     ap.add_argument("-j", "--json", action="store_true", help="json out")
     ap.add_argument("-P", "--private", action="store_true", help="show titles of private areas (your terminal only)")
-    ap.add_argument("-r", "--root", type=Path, default=ROOT, help="markdown root (default: kbkit.toml root)")
+    ap.add_argument("-r", "--root", type=Path, default=ROOT, help="markdown root (default: onething.toml root)")
     ap.add_argument("-V", "--version", action="version", version=f"today {VERSION}")
     a = ap.parse_args(argv)
     res = pick(a.root, n=a.num)

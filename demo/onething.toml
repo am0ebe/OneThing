@@ -1,9 +1,9 @@
-# kbkit demo — an invented notes tree that uses every feature.
-# Try:  KBKIT_CONFIG=demo/kbkit.toml bin/kbkit config
-#       KBKIT_CONFIG=demo/kbkit.toml bin/kbkit next
+# onething demo — an invented notes tree that uses every feature.
+# Try:  ONETHING_CONFIG=demo/onething.toml bin/onething config
+#       ONETHING_CONFIG=demo/onething.toml bin/onething next
 root  = "."
-work  = "~/.cache/kbkit-demo"
-title = "kbkit demo"
+work  = "~/.cache/onething-demo"
+title = "onething demo"
 author = "Demo Author"
 
 host = "127.0.0.1"

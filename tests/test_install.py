@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """install e2e — a stranger's first five minutes, in a throwaway HOME:
-`uv tool install <this repo>` -> `kbkit init notes` -> `kbkit build` -> `kbkit serve` -> pages answer.
+`uv tool install <this repo>` -> `onething init notes` -> `onething build` -> `onething serve` -> pages answer.
 
 Slow (builds the MkDocs venv) and may need the network the first time, so it is opt-in:
-  KBKIT_E2E=1 python3 tests/test_install.py
-Without KBKIT_E2E=1 (or without `uv` on PATH) it prints a skip line and passes.
+  ONETHING_E2E=1 python3 tests/test_install.py
+Without ONETHING_E2E=1 (or without `uv` on PATH) it prints a skip line and passes.
 pip and uv caches are kept from your real HOME, so a second run is quick and mostly offline.
 """
 import os
@@ -32,8 +32,8 @@ def skip(why):
     sys.exit(0)
 
 
-if os.environ.get("KBKIT_E2E") != "1":
-    skip("set KBKIT_E2E=1 to run")
+if os.environ.get("ONETHING_E2E") != "1":
+    skip("set ONETHING_E2E=1 to run")
 uv = shutil.which("uv")
 if not uv:
     skip("uv not on PATH")
@@ -58,42 +58,42 @@ def get(url, timeout=3):
 
 
 real_home = Path.home()
-with tempfile.TemporaryDirectory(prefix="kbkit-e2e-") as tmp:
+with tempfile.TemporaryDirectory(prefix="onething-e2e-") as tmp:
     home = Path(tmp) / "home"
     home.mkdir()
     tbin = Path(tmp) / "bin"
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("KBKIT_", "BF_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("ONETHING_", "BF_"))}
     env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), XDG_CACHE_HOME=str(home / ".cache"),
                UV_TOOL_DIR=str(Path(tmp) / "tools"), UV_TOOL_BIN_DIR=str(tbin),
                UV_CACHE_DIR=os.environ.get("UV_CACHE_DIR", str(real_home / ".cache/uv")),
                PIP_CACHE_DIR=os.environ.get("PIP_CACHE_DIR", str(real_home / ".cache/pip")))
 
     r = subprocess.run([uv, "tool", "install", "--quiet", str(REPO)], env=env, capture_output=True, text=True, timeout=300)
-    kb = tbin / "kbkit"
-    ck("uv tool install puts `kbkit` on the tool bin path", r.returncode == 0 and kb.is_file(), r.stderr[-400:])
+    kb = tbin / "onething"
+    ck("uv tool install puts `onething` on the tool bin path", r.returncode == 0 and kb.is_file(), r.stderr[-400:])
     if fails:
         sys.exit(1)
 
-    def kbkit(*a, cwd=None, timeout=120, **kw):
+    def onething(*a, cwd=None, timeout=120, **kw):
         return subprocess.run([str(kb), *a], env={**env, **kw}, cwd=cwd, capture_output=True, text=True, timeout=timeout)
 
-    r = kbkit("-V")
-    ck("installed `kbkit -V` runs", r.returncode == 0 and r.stdout.startswith("kbkit "), r.stderr)
+    r = onething("-V")
+    ck("installed `onething -V` runs", r.returncode == 0 and r.stdout.startswith("onething "), r.stderr)
 
     notes = home / "notes"
-    r = kbkit("init", str(notes))
-    ck("init creates kbkit.toml + a todo per area",
-       r.returncode == 0 and (notes / "kbkit.toml").is_file() and (notes / "home/todo_home.md").is_file(), r.stderr)
+    r = onething("init", str(notes))
+    ck("init creates onething.toml + a todo per area",
+       r.returncode == 0 and (notes / "onething.toml").is_file() and (notes / "home/todo_home.md").is_file(), r.stderr)
 
-    cfg = str(notes / "kbkit.toml")
-    work = home / ".cache/kbkit"
-    r = kbkit("build", cwd=notes, timeout=900, KBKIT_CONFIG=cfg)
-    ck("build: site written under work (default ~/.cache/kbkit)", r.returncode in (0, 1) and (work / "site/index.html").is_file(),
+    cfg = str(notes / "onething.toml")
+    work = home / ".cache/onething"
+    r = onething("build", cwd=notes, timeout=900, ONETHING_CONFIG=cfg)
+    ck("build: site written under work (default ~/.cache/onething)", r.returncode in (0, 1) and (work / "site/index.html").is_file(),
        (r.stdout + r.stderr)[-600:])
     ck("build never writes into the notes tree", not any(p.suffix == ".html" for p in notes.rglob("*")))
 
     port = free_port()
-    p = subprocess.Popen([str(kb), "serve"], env={**env, "KBKIT_CONFIG": cfg, "KBKIT_PORT": str(port)}, cwd=notes,
+    p = subprocess.Popen([str(kb), "serve"], env={**env, "ONETHING_CONFIG": cfg, "ONETHING_PORT": str(port)}, cwd=notes,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         base = f"http://127.0.0.1:{port}"

@@ -1,8 +1,8 @@
-"""kbkit_cli — the `kbkit` command of an installed kit (`uv tool install`, `pipx install`, `pip install`).
+"""onething_cli — the `onething` command of an installed kit (`uv tool install`, `pipx install`, `pip install`).
 
 The kit's tools are plain scripts in bin/; the wheel ships them as package data under kit/.
-main() makes sure they are executable (some installers drop the bit), then execs bin/kbkit
-with the interpreter of this environment. From a git clone you don't need this: run bin/kbkit.
+main() makes sure they are executable (some installers drop the bit), then execs bin/onething
+with the interpreter of this environment. From a git clone you don't need this: run bin/onething.
 """
 import os
 import stat
@@ -27,8 +27,10 @@ def _ensure_exec(bin_dir: Path) -> None:
 
 
 def main() -> None:
-    front = KIT / "bin" / "kbkit"
+    front = KIT / "bin" / "onething"
     if not front.is_file():
-        sys.exit(f"kbkit: kit files missing at {KIT} (broken install?)")
+        sys.exit(f"onething: kit files missing at {KIT} (broken install?)")
     _ensure_exec(KIT / "bin")
+    if Path(sys.argv[0]).name.startswith("kbkit"):
+        print("kbkit is now onething: same tool, new name. `kbkit` keeps working for one release.", file=sys.stderr)
     os.execv(sys.executable, [sys.executable, str(front), *sys.argv[1:]])

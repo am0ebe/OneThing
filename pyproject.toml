@@ -3,7 +3,7 @@ requires = ["hatchling>=1.21"]
 build-backend = "hatchling.build"
 
 [project]
-name = "kbkit"
+name = "onething"
 version = "0.2.0"
 description = "A markdown knowledge base you drive with your keyboard, your phone and a todo board."
 readme = "README.md"
@@ -14,30 +14,31 @@ authors = [{ name = "am0ebe" }]
 dependencies = []          # stdlib only · mksite builds its own MkDocs venv under `work` on first run
 
 [project.optional-dependencies]
-cal = ["caldav>=1.4", "icalendar>=6"]   # kbkit cal: todo <-> CalDAV sync
+cal = ["caldav>=1.4", "icalendar>=6"]   # onething cal: todo <-> CalDAV sync
 
 [project.urls]
-Source = "https://github.com/am0ebe/kbkit"
+Source = "https://github.com/am0ebe/onething"
 
 [project.scripts]
-kbkit = "kbkit_cli:main"
+onething = "onething_cli:main"
+kbkit = "onething_cli:main"          # old name, kept for one release (prints a hint)
 
 # The tools stay plain scripts in bin/ (run from a clone just as well). The wheel carries the
-# whole kit as package data and `kbkit` execs bin/kbkit from there.
+# whole kit as package data and `onething` execs bin/onething from there.
 [tool.hatch.build.targets.wheel]
-packages = ["src/kbkit_cli"]
+packages = ["src/onething_cli"]
 exclude = ["**/__pycache__", "**/*.pyc"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"bin" = "kbkit_cli/kit/bin"
-"site" = "kbkit_cli/kit/site"
-"templates" = "kbkit_cli/kit/templates"
-"docs/md-spec.md" = "kbkit_cli/kit/docs/md-spec.md"
-"demo" = "kbkit_cli/kit/demo"
-"tests" = "kbkit_cli/kit/tests"
-"kbkit.toml.example" = "kbkit_cli/kit/kbkit.toml.example"
-"tui/browsefiles/bin/browsefiles.py" = "kbkit_cli/kit/tui/browsefiles/bin/browsefiles.py"
-"tui/browsefiles/README.md" = "kbkit_cli/kit/tui/browsefiles/README.md"
+"bin" = "onething_cli/kit/bin"
+"site" = "onething_cli/kit/site"
+"templates" = "onething_cli/kit/templates"
+"docs/md-spec.md" = "onething_cli/kit/docs/md-spec.md"
+"demo" = "onething_cli/kit/demo"
+"tests" = "onething_cli/kit/tests"
+"onething.toml.example" = "onething_cli/kit/onething.toml.example"
+"tui/browsefiles/bin/browsefiles.py" = "onething_cli/kit/tui/browsefiles/bin/browsefiles.py"
+"tui/browsefiles/README.md" = "onething_cli/kit/tui/browsefiles/README.md"
 
 [tool.hatch.build.targets.sdist]
 exclude = ["**/__pycache__", "docs/shots"]

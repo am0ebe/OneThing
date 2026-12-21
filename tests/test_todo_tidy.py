@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""todo_tidy tests — fake tree + own kbkit.toml -> done pass · cap warning · stray done items · private areas.
+"""todo_tidy tests — fake tree + own onething.toml -> done pass · cap warning · stray done items · private areas.
 run: python3 tests/test_todo_tidy.py"""
 import os
 import pathlib
@@ -33,10 +33,10 @@ with tempfile.TemporaryDirectory() as tmp:
     for rel, txt in FILES.items():
         (G / rel).parent.mkdir(parents=True, exist_ok=True)
         (G / rel).write_text(txt)
-    conf = H / "kbkit.toml"
+    conf = H / "onething.toml"
     conf.write_text(f'root = "{G}"\nwork = "{H / "work"}"\nprivate_areas = ["health"]\n'
                     '[areas]\nhome = {emoji = "🏠"}\nhealth = {emoji = "🏋️"}\n[projects]\nalpha = {emoji = "🅰️"}\nbeta = {emoji = "🅱️"}\n')
-    env = dict(os.environ, KBKIT_CONFIG=str(conf))
+    env = dict(os.environ, ONETHING_CONFIG=str(conf))
     run = lambda *a: subprocess.run([str(BIN / "todo_tidy"), *a], capture_output=True, text=True, env=env, cwd=G)  # noqa: E731
     d = run()
     ck("dry: lists the done one, not half / no-boxes · files unchanged", "done one" in d.stdout and "half" not in d.stdout

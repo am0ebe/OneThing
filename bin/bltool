@@ -339,7 +339,7 @@ def main(argv=None):
         s = sub.add_parser(name, help=h)
         s.add_argument("paths", nargs="*", help="todo files (default: todo_*.md under the current directory · dups: whole tree)")
         s.add_argument("-A", "--all", action="store_true", help="whole tree (private areas: no item text)")
-        s.add_argument("-r", "--root", help="markdown root (default: kbkit.toml root)")
+        s.add_argument("-r", "--root", help="markdown root (default: onething.toml root)")
         if name == "sort":
             s.add_argument("-a", "--apply", action="store_true", help="rewrite the 🔵 order in place")
         if name == "dups":

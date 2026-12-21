@@ -8,7 +8,7 @@ How to use:
   answer open the item's todo line and decide · the list re-ranks on the next run
 
 Why: triage = capture, classify, dedupe, prioritize, assign. This tool does the prioritize step.
-What: reads the todo files under the kbkit root · read-only.
+What: reads the todo files under the onething root · read-only.
 Score (tags on the item line, never guessed):
   ⏰ @MMDD  deadline (or any @MMDD on a `## 📆` line) within 7 days  -> 🔥 group, soonest first
   ⭐        long-term value (leading moji, or 🔥)                    -> value +3
@@ -368,7 +368,7 @@ def main(argv=None) -> int:
     ap.add_argument("-j", "--json", action="store_true", help="json out")
     ap.add_argument("-n", "--num", type=int, default=10, help="rows (default 10)")
     ap.add_argument("-P", "--private", action="store_true", help="show titles of private areas (your terminal only)")
-    ap.add_argument("-r", "--root", type=Path, default=ROOT, help="markdown root (default: kbkit.toml root)")
+    ap.add_argument("-r", "--root", type=Path, default=ROOT, help="markdown root (default: onething.toml root)")
     ap.add_argument("-V", "--version", action="version", version=f"pile {VERSION}")
     a = ap.parse_args(argv)
     width = shutil.get_terminal_size((100, 20)).columns

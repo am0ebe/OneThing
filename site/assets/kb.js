@@ -164,7 +164,7 @@
     var e = entryFor(REL);
     if (!e || !e.s) { toast("nothing to edit here (generated / non-md page)"); return; }
     if (API && API.edit && window.KBEdit) { window.KBEdit.open(e.s); return; }   // kbserve: edit right here
-    if (!EDITOR_URL) { toast("no editor: set editor_url in kbkit.toml"); return; }
+    if (!EDITOR_URL) { toast("no editor: set editor_url in onething.toml"); return; }
     try {
       var f = document.createElement("iframe");
       f.style.display = "none"; f.src = editorHref(e.s);
@@ -1011,7 +1011,7 @@
     ["^↓ ^↑", "next / prev piece (paragraph · bullet · table) · esc drops the cursor", "info"],
     ["l  j", "file picker (this area)"], ["L", "links on this page"],
     ["n  s", "notes / res (again = back)"],
-    ["e  E", "✎ open in your editor at the heading you are under (needs editor_url in kbkit.toml)"],
+    ["e  E", "✎ open in your editor at the heading you are under (needs editor_url in onething.toml)"],
     ["(⊕) edit", "edit md right here (kbserve) · touch: double-tap · mouse: ctrl+dbl-click", "inplace"], ["z", "🧘 zen: fullscreen, no bars (z / esc = back)"],
     ["X", "share page: 📄 PDF · 🌐 HTML — no bars, KB links unlinked"],
     ["<", "quick capture: 1 line -> inbox (kbserve + token)"],
@@ -1047,7 +1047,7 @@
         var ks = f.k.filter(function (k) { return !reserved[k]; });
         return ks.length ? [ks.join("  "), (f.p.join(" ") || "§" + f.s) + " " + f.d] : null;
       }).filter(Boolean);
-      var rows = HELP.concat(frows.length ? [["— filters", "filter keys from kbkit.toml"]].concat(frows) : []);
+      var rows = HELP.concat(frows.length ? [["— filters", "filter keys from onething.toml"]].concat(frows) : []);
       var tables = [], cur = null;                  // 1 table per section -> wide screen flows them into 2 columns
       rows.forEach(function (r) {
         if (/^— /.test(r[0]) || !cur) tables.push(cur = []);
@@ -1828,7 +1828,7 @@
   function editExternal(atLine, src) {             // atLine = src md line (kb_edit's right-click menu) · else the heading line ·
     var e = src ? { s: src } : entryFor(REL);       // src = another page's md (link menu) -> top of that file
     if (!e || !e.s) { toast("nothing to edit here (generated / non-md page)"); return; }
-    if (!EDITOR_URL) { toast("no editor: set editor_url in kbkit.toml"); return; }
+    if (!EDITOR_URL) { toast("no editor: set editor_url in onething.toml"); return; }
     var ln = typeof atLine === "number" && atLine > 0 ? atLine : src ? 0 : curLine();
     try {
       var f = document.createElement("iframe");

@@ -1,8 +1,8 @@
-# kbkit.toml — copy to your notes folder (or ~/.config/kbkit/kbkit.toml) and edit.
+# onething.toml — copy to your notes folder (or ~/.config/onething/onething.toml) and edit.
 # Relative paths are relative to this file.
 
 root  = "."                  # your markdown tree
-work  = "~/.cache/kbkit"     # stage + built site + venv + edit token (never inside root)
+work  = "~/.cache/onething"     # stage + built site + venv + edit token (never inside root)
 title = "My notes"
 author = ""
 
@@ -20,12 +20,12 @@ private_areas = []           # e.g. ["health"]: counts only, item text never rea
 html_publish  = []           # e.g. ["pr/*/proto"]: raw html published as-is
 editor_url    = ""           # `e` key opens the page's source, e.g. "vscode://file{path}:{line}" · "" = off
 
-# Calendar sync (`kbkit cal`, optional): dated lines under ## 📆 <-> a CalDAV calendar.
-# The password goes in $KBKIT_CAL_PASS or password_file, never here.
+# Calendar sync (`onething cal`, optional): dated lines under ## 📆 <-> a CalDAV calendar.
+# The password goes in $ONETHING_CAL_PASS or password_file, never here.
 # [cal]
 # url = "https://dav.example.org/"
 # user = "me"
-# password_file = "~/.config/kbkit/cal.pass"
+# password_file = "~/.config/onething/cal.pass"
 # calendar = "personal"
 # route = { "pr/garden" = "Garden" }
 # days = 90               # how far ahead (from yesterday)

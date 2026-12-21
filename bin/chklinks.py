@@ -8,7 +8,7 @@ resolve. Only LOCAL links count (relative paths, or absolute paths that point in
 root). Web links, mailto/geo/tel/etc. URI schemes, pure #anchors and links pointing outside
 the root are left alone. A `[x](y)` inside inline code or a ``` fence is text, not a link
 (it renders as code) and is skipped. Dot-dirs, junk dirs (venv, node_modules ...) and the
-archive dir from kbkit.toml are skipped.
+archive dir from onething.toml are skipped.
 
   -f, --fix    repair broken local links deterministically: if exactly one file with the
                linked basename exists under the root, rewrite the link to the correct
@@ -18,7 +18,7 @@ archive dir from kbkit.toml are skipped.
   -j, --json   machine-readable report (no-fix mode only)
 
 Usage:
-    chklinks.py [root]          # report (default root = kbkit.toml root, or $KBKIT_ROOT)
+    chklinks.py [root]          # report (default root = onething.toml root, or $ONETHING_ROOT)
     chklinks.py --fix [root]    # repair what is deterministically resolvable, report the rest
 Exit 0 = nothing broken (or all fixed), 1 = unresolved broken links remain.
 """

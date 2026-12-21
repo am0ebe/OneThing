@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """chklinks tests - run: python3 tests/test_chklinks.py
-  fake tree in a tmp dir + tmp kbkit.toml -> real cli (--json, --fix): broken found ·
+  fake tree in a tmp dir + tmp onething.toml -> real cli (--json, --fix): broken found ·
   code spans + fences are not links · archive dir + dot-dirs skipped · moved file
   auto-fixed · fix leaves code spans alone"""
 import json
@@ -31,10 +31,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         root = tmp / "notes"
-        cfg = tmp / "kbkit.toml"
+        cfg = tmp / "onething.toml"
         cfg.write_text(f'root = "{root}"\nwork = "{tmp / "work"}"\narchive_dir = "projects/old"\n'
                        '[areas]\nhome = { emoji = "🏠" }\n')
-        env = {**os.environ, "KBKIT_CONFIG": str(cfg)}
+        env = {**os.environ, "ONETHING_CONFIG": str(cfg)}
         files = {
             "a.md": ("# a\n[ok](b.md) · [gone](nope.md)\n"
                      "- fmt: `[name](some link)` · ``[x](y z)`` inline code\n"
@@ -67,7 +67,7 @@ def main():
         check("`[name](some link)`" in (root / "a.md").read_text(), "--fix leaves code spans alone")
 
         r = subprocess.run([sys.executable, str(BIN / "chklinks.py")], capture_output=True, text=True,
-                           env={**env, "KBKIT_ROOT": str(root)})
+                           env={**env, "ONETHING_ROOT": str(root)})
         check("scanned" in r.stdout, "no arg -> scans the configured root")
 
     print(f"\n{PASS} pass · {FAIL} fail")
