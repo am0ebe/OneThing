@@ -140,5 +140,25 @@ ok(/Nov w2/.test(tip.textContent), "↓ sort: biggest bucket first (w2 = 4 > 3)"
 click(tw, td.getElementById("o"));
 ok(tl.querySelector(".kb-tl-tip").hidden, "click outside hides the overlay");
 
+// ── Material navigation.tracking vs app-state hashes ──
+{
+  const w = page("#v=b").window;
+  const K = w.KBV.keepAppHash;
+  ok(K({}, "http://kb.test/board.html#deep", "#v=b") === "http://kb.test/board.html#v=b", "tracker: heading anchor while #v=b -> app hash kept");
+  ok(K({}, "http://kb.test/board.html", "#v=b") === "http://kb.test/board.html#v=b", "tracker: top of page (no hash) -> app hash kept");
+  ok(K(null, "#v=n", "#v=b") === "#v=n", "our own write (state null) passes");
+  ok(K({}, "#deep", "") === "#deep" && K({}, "#deep", "#deep2") === "#deep", "no app hash set -> tracker untouched (heading deep-links still work)");
+  ok(K({}, "#__codelineno-1-4", "#v=b") === "#__codelineno-1-4", "Material code-line link passes");
+  ok(K({ x: 1 }, undefined, "#v=b") === undefined && K(5, undefined, "#v=b") === undefined, "scroll-restore writes (no url) untouched");
+  ok(K({}, "#deep", "#kbtoken=abc") === "#deep", "kbtoken hash ≠ app state");
+  w.history.replaceState({}, "", "http://kb.test/board.html#deep");
+  ok(w.location.hash === "#v=b", "patched history.replaceState: tracker write on a #v= page keeps #v=b");
+  w.document.querySelector('.kb-sw[data-key="v"] button[data-p="a"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+  ok(w.location.hash === "#v=a", "tab click still rewrites the app hash");
+  w.eval(SRC);
+  w.history.replaceState({}, "", "#deep");
+  ok(w.location.hash === "#v=a", "loaded twice -> patched once, still keeps");
+}
+
 console.log(`\n${fail ? "❌" : "✔️"} ${pass} pass · ${fail} fail`);
 process.exit(fail ? 1 : 0);

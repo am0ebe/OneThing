@@ -309,10 +309,28 @@
     var p = t && t.closest(".kb-sw-p"), sw = p && p.parentNode;
     if (sw && sw.classList.contains("kb-sw") && (p.hidden || sw.closest(".kb-sw-p[hidden]"))) { show(sw, p.getAttribute("data-p"), false); reveal(sw); t.scrollIntoView(); }
   });
+  // Material navigation.tracking writes the heading in view into the url hash on scroll (replaceState({}, "", url))
+  // -> app state (#v=cards · #map=…) was lost after a scroll; share / reload opened the wrong tab
+  // while an app hash is set, a tracker write (state {} + plain anchor or none) keeps the app hash;
+  // our own writes pass state null, Material's code-line links (#__codelineno-…) pass through
+  function isAppHash(h) { return /^#[\w-]+=/.test(h || "") && !/kbtoken=/.test(h); }
+  function keepAppHash(state, url, cur) {
+    if (url == null || !isAppHash(cur) || state === null || typeof state !== "object" || Object.keys(state).length) return url;
+    var s = String(url), i = s.indexOf("#"), h = i < 0 ? "" : s.slice(i);
+    if (isAppHash(h) || h.indexOf("#__") === 0) return url;
+    return (i < 0 ? s : s.slice(0, i)) + cur;
+  }
+  if (window.history && history.replaceState && !history.__kbKeep) {
+    var rs = history.replaceState;
+    history.replaceState = function (state, title, url) {
+      return rs.call(history, state, title, keepAppHash(state, url, location.hash));
+    };
+    history.__kbKeep = 1;
+  }
   document.addEventListener("click", cardClick);
   document.addEventListener("click", outside, true);
   document.addEventListener("keydown", esc, true);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { init(); });
   else init();
-  window.KBV = { init: init, show: show };
+  window.KBV = { init: init, show: show, keepAppHash: keepAppHash };
 })();
