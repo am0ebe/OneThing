@@ -37,6 +37,7 @@ DEFAULTS = {
     "editor_url": "",            # `e` key opens the source in an editor: url template with {path} {line} · "" = off
     "areas": {},                 # code -> {emoji, label} · order = tab order
     "projects": {},              # name -> {emoji, label, parked?}
+    "cal": {},                   # calsync: url · user · password_file · calendar · route · days (password never here)
 }
 
 
@@ -91,6 +92,7 @@ ARCHIVE_DIR = str(CFG["archive_dir"]).strip("/")
 PRIVATE_AREAS = set(CFG["private_areas"])
 HTML_PUBLISH = list(CFG["html_publish"])
 EDITOR_URL = str(CFG["editor_url"])
+CAL = dict(CFG["cal"] or {})                # calsync settings ([cal] table)
 
 
 def _entries(tbl: dict) -> list[tuple[str, str, str, bool]]:
@@ -118,4 +120,5 @@ def describe() -> str:
         f"areas   {' '.join(e + ' ' + c for c, e, _, _ in AREAS) or '-'}",
         f"proj    {' '.join(e + ' ' + c for c, e, _, _ in PROJECTS) or '-'}",
         f"private {' '.join(sorted(PRIVATE_AREAS)) or '-'}",
+        f"cal     {CAL.get('url') or '-'}" + (f"  ->  {CAL.get('calendar') or 'personal'}" if CAL.get("url") else ""),
     ])

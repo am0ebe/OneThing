@@ -28,9 +28,9 @@ def run(*a, cwd=None, env=None):
 r = run()
 ck("bare run = help, rc 0", r.returncode == 0 and "usage: kbkit <verb>" in r.stdout)
 r = run("-h")
-ck("-h lists the verbs", all(v in r.stdout for v in ("init", "config", "build", "serve", "needs", "next", "tidy", "bl", "dash",
-                                                    "link", "links", "test", "st")))
-ck("dropped verbs are gone", not any(f"\n    {v} " in r.stdout for v in ("week", "cal", "stats", "rag", "hyg")))
+ck("-h lists the verbs", all(v in r.stdout for v in ("init", "config", "build", "serve", "needs", "today", "next", "tidy", "cal",
+                                                    "bl", "dash", "link", "links", "test", "st")))
+ck("dropped verbs are gone (cal came back as calsync, 1221)", not any(f"\n    {v} " in r.stdout for v in ("week", "stats", "rag", "hyg")))
 r = run("-V")
 ck("-V prints the version", r.stdout.startswith("kbkit "))
 r = run("nope")

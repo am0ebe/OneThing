@@ -20,6 +20,19 @@ private_areas = []           # e.g. ["health"]: counts only, item text never rea
 html_publish  = []           # e.g. ["pr/*/proto"]: raw html published as-is
 editor_url    = ""           # `e` key opens the page's source, e.g. "vscode://file{path}:{line}" · "" = off
 
+# Calendar sync (`kbkit cal`, optional): dated lines under ## 📆 <-> a CalDAV calendar.
+# The password goes in $KBKIT_CAL_PASS or password_file, never here.
+# [cal]
+# url = "https://dav.example.org/"
+# user = "me"
+# password_file = "~/.config/kbkit/cal.pass"
+# calendar = "personal"
+# route = { "pr/garden" = "Garden" }
+# days = 90               # how far ahead (from yesterday)
+# max_writes = 25         # calendar writes per run, the rest waits for the next run
+# pace = 1.0              # seconds between calendar writes
+# private = false         # true = private areas go to the calendar too
+
 # Areas = ongoing responsibilities, one top-level folder each. Order = tab order.
 [areas]
 home   = { emoji = "🏠", label = "home · admin" }

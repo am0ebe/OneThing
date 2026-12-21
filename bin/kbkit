@@ -10,6 +10,7 @@ Examples:
   kbkit serve                    # build, then serve it live (edit API only with a token file)
   kbkit today                    # the one thing to do today, then a few more
   kbkit next                     # the ranked "what to do next" list
+  kbkit cal                      # what would change between ## 📆 lines and your calendar
   kbkit test                     # run every test, one line each
 """
 import os
@@ -35,6 +36,7 @@ VERBS = [
     ("today", "todos", ["today.py"], "the one thing to do, then at most nine more · calm, one screen"),
     ("next", "todos", ["pile"], "top 10 ranked: what to do next (pile)"),
     ("tidy", "todos", ["todo_tidy"], "fully ticked 👀 items -> ## ✔️"),
+    ("cal", "todos", ["calsync.py"], "dated lines ⬄ your CalDAV calendar (phone via DAVx5) · dry run unless --apply"),
     ("bl", "todos", ["bltool"], "backlog hygiene: sort · next · dups · lint"),
     ("dash", "dash", ["mkdeck"], "write the overview page (mkdeck)"),
     ("links", "check", ["chklinks.py"], "audit md links · --fix repairs the unambiguous ones"),

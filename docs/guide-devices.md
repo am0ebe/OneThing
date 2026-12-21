@@ -59,6 +59,41 @@ Commit from the desktop or the laptop, never from two at once while sync is stil
   It shows up on the desktop a few seconds later.
 - **Reading and the board:** the browser, pointed at the server below. The site is built for
   touch: swipe between files, tap the edges for the file tree and the actions menu.
+- **Calendar:** `kbkit cal` keeps dated lines and a CalDAV calendar in step, both ways (next section).
+
+## Calendar (`kbkit cal`)
+
+A line under a `## 📆` section with a date (`- @1203 dentist`) becomes an all-day event
+"🏠 dentist" in your calendar; an event you add on the phone with an area's emoji in its title
+becomes a line under that area's `## 📆`. Moves and deletes follow in both directions, a change
+on both sides is shown and skipped, `❄️` freezes a line or an event.
+
+1. **A CalDAV calendar.** Any server: Radicale on your own machine, Nextcloud, or the calendar
+   your mail provider gives you.
+2. **The phone:** [DAVx5](https://www.davx5.com/) (Android, open source) adds that calendar to
+   the phone's own calendar app. iOS speaks CalDAV natively (Settings → Calendar → Accounts).
+3. **`kbkit.toml`:** a `[cal]` table with `url`, `user`, `calendar` (and optionally `route`, one
+   calendar per area). The password goes in the env var `KBKIT_CAL_PASS` or a `password_file`,
+   never in the toml.
+4. `pip install caldav icalendar` (or `kbkit[cal]`), then `kbkit cal --check`, then `kbkit cal`
+   to see what would change, then `kbkit cal --apply`. A user timer or cron line running
+   `kbkit cal --apply` every hour keeps it going on its own.
+
+Only dates from yesterday up to `days` ahead (90) are synced; older lines and events are left as
+they are. Private areas stay off the calendar unless you set `private = true` under `[cal]`.
+Calendar writes are paced (`pace`, 1 s) and capped (`max_writes`, 25 per run); a long first sync
+simply continues on the next run.
+
+**Check it works, once:**
+1. Add `- @MMDD test from the desk` (a date this week) under `## 📆` in one area's todo file,
+   run `kbkit cal --apply`: the event "<area emoji> test from the desk" appears in the phone's
+   calendar after DAVx5 syncs (pull down to refresh in DAVx5).
+2. On the phone, move it to another day. `kbkit cal` lists "todo, move"; `--apply` changes the
+   line's `@MMDD`.
+3. On the phone, add an event "<area emoji> test from the phone". `kbkit cal --apply` adds
+   `- @MMDD <area emoji> test from the phone` under that area's `## 📆`.
+4. Delete the first line in the file, `kbkit cal --apply`: the event is gone from the phone.
+   Delete the second event on the phone, `--apply`: its line is gone.
 
 ## Serve
 

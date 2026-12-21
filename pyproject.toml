@@ -13,6 +13,9 @@ requires-python = ">=3.11"
 authors = [{ name = "am0ebe" }]
 dependencies = []          # stdlib only · mksite builds its own MkDocs venv under `work` on first run
 
+[project.optional-dependencies]
+cal = ["caldav>=1.4", "icalendar>=6"]   # kbkit cal: todo <-> CalDAV sync
+
 [project.urls]
 Source = "https://github.com/am0ebe/kbkit"
 
