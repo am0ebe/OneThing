@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+"""release — one command that proves the repo is ready to ship, and prints what a real release would do. Dry run only.
+
+Why: a release is ten small checks (clean tree, one version everywhere, tests, no private words, a wheel that installs,
+  a demo that builds). Done by hand one of them gets forgotten; here they run in one go and end in one ✔/✘ table.
+What: runs the steps below and changes nothing outside a temp folder. It never pushes, tags, uploads or publishes,
+  and never writes into another repository. A failed step does not stop the rest; any ✘ makes the exit code 1.
+  Steps (-s, --steps takes a comma list; default = all):
+    tree     git tree clean, submodules checked out
+    version  pyproject.toml == bin/onething VERSION == `onething -V` == README mentions == top CHANGELOG entry
+    tests    `onething test` (JS tests need jsdom: NODE_PATH or `npm i --no-save jsdom`; missing = ⚠️, in --ci = ✘)
+    leak     external leak gate ($ONETHING_LEAKCK); its deny list is private data, so it never lives in this repo
+    wheel    build sdist + wheel into a temp dir, install the wheel into a fresh venv, run `onething -V`
+    smoke    installed `onething build` + `serve` on the bundled demo (127.0.0.1, free port, temp config and work dir)
+    web      a sibling site repo's demo build ($ONETHING_WEB/bin/kbdemo) against this exact install, into a temp dir,
+             then its comment stripper + check on a copy of that output; plus: do its pages show this name, version, repo url?
+    plan     print what the real release would do (tag, push, release notes from CHANGELOG.md)
+Environment (all optional; a missing one turns its step into a visible ⚠️ skip):
+  ONETHING_LEAKCK  path to the leak gate script · ONETHING_WEB  path to the site repo that shows the demo
+  NODE_PATH        folder holding node_modules/jsdom · ONETHING_VENV  reuse a MkDocs venv (faster build)
+Usage: bin/release [-n] [-c] [-s LIST] [-k] [-l]
+  -n, --dry-run   run the checks (the only mode for now) · -c, --ci  CI steps only: version,tests,wheel,smoke · jsdom required
+  -s, --steps LIST  comma list of steps · -k, --keep  keep the temp folder · -l, --list  list the steps · -h, --help · -V, --version
+Examples:
+  bin/release --dry-run                  # everything this box can check
+  bin/release --dry-run --steps version,plan   # the quick part
+  bin/release --ci                       # what the CI workflow runs on every push
+"""
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+import urllib.request
+import zipfile
+from pathlib import Path
+
+VERSION = "0.1"
+REPO = Path(__file__).resolve().parent.parent
+ALL = ["tree", "version", "tests", "leak", "wheel", "smoke", "web", "plan"]
+CI = ["version", "tests", "wheel", "smoke"]
+OK, WARN, BAD = "✔", "⚠️", "✘"
+
+rows = []          # (step, mark, detail)
+state = {}         # shared between steps: tmp, venv, onething exe, version
+
+
+def say(msg):
+    print(msg, flush=True)
+
+
+def row(step, mark, detail):
+    rows.append((step, mark, detail))
+    say(f"  {mark} {detail}")
+
+
+def sh(cmd, cwd=None, env=None, timeout=900):
+    """run, capture, never raise · returns (rc, merged output)"""
+    try:
+        r = subprocess.run(cmd, cwd=cwd or REPO, env=env, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return 124, f"timeout after {timeout}s: {' '.join(map(str, cmd))}"
+    except OSError as e:
+        return 127, str(e)
+
+
+def last(out, n=3):
+    return " | ".join(l.strip() for l in out.splitlines()[-n:] if l.strip())[:300]
+
+
+def pyproject():
+    return tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+
+
+def want_version():
+    return pyproject()["project"]["version"]
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def http(url, timeout=3):
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return r.status, r.read()
+    except Exception as e:           # noqa: BLE001 — any failure = not up (yet)
+        return 0, str(e).encode()
+
+
+def changelog_top():
+    """(version, notes) of the first `## X.Y.Z` entry in CHANGELOG.md, or (None, '')"""
+    p = REPO / "CHANGELOG.md"
+    if not p.is_file():
+        return None, ""
+    parts = re.split(r"(?m)^## ", p.read_text(encoding="utf-8"))
+    for part in parts[1:]:
+        m = re.match(r"v?(\d+\.\d+\.\d+)", part)
+        if m:
+            return m.group(1), part.split("\n", 1)[1].strip() if "\n" in part else ""
+    return None, ""
+
+
+# ── steps ────────────────────────────────────────────────────────────────────
+def step_tree():
+    rc, out = sh(["git", "status", "--porcelain"])
+    if rc != 0:
+        return row("tree", BAD, f"git status failed: {last(out)}")
+    row("tree", OK if not out else BAD,
+        "working tree clean" if not out else f"{len(out.splitlines())} uncommitted path(s): {last(out, 2)}")
+    rc, out = sh(["git", "submodule", "status"])
+    bad = [l for l in out.splitlines() if l[:1] in "-+U"]
+    row("tree", OK if not bad else WARN,
+        f"{len(out.splitlines())} submodule(s) at the pinned commit" if not bad
+        else f"submodule not at its pin: {bad[0].strip()[:90]} (git submodule update --init)")
+
+
+def step_version():
+    want = want_version()
+    name = pyproject()["project"]["name"]
+    src = (REPO / "bin" / "onething").read_text(encoding="utf-8")
+    m = re.search(r'(?m)^VERSION\s*=\s*"([^"]+)"', src)
+    got = m.group(1) if m else None
+    row("version", OK if got == want else BAD, f"pyproject {want} · bin/onething VERSION {got}")
+    rc, out = sh([sys.executable, str(REPO / "bin" / "onething"), "-V"])
+    row("version", OK if out.strip() == f"{name} {want}" else BAD, f"`bin/onething -V` says '{out.strip()}' (want '{name} {want}')")
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    seen = sorted(set(re.findall(rf"(?:{re.escape(name)}[ =@-]+|\bv)(\d+\.\d+\.\d+)\b", readme)))
+    stale = [v for v in seen if v != want]
+    row("version", BAD if stale else OK, f"README names version(s) {', '.join(stale)} (want {want})" if stale
+        else f"README: {'mentions ' + want if seen else 'no version number to go stale'}")
+    top, _ = changelog_top()
+    if top is None:
+        row("version", BAD, "CHANGELOG.md missing or has no `## X.Y.Z` entry")
+    else:
+        row("version", OK if top == want else BAD, f"CHANGELOG top entry {top} (want {want})")
+
+
+def step_tests():
+    env = dict(os.environ)
+    nm = REPO / "node_modules"
+    if "NODE_PATH" not in env and nm.is_dir():
+        env["NODE_PATH"] = str(nm)
+    rc, out = sh([sys.executable, str(REPO / "bin" / "onething"), "test"], env=env, timeout=1800)
+    lines = out.splitlines()
+    n_ok = sum(l.startswith("✔️ test_") for l in lines)
+    failed = [l for l in lines if l.startswith("❌ test_")]
+    skipped = [l for l in lines if l.startswith("⚠️ test_") and "test_install" not in l]
+    if rc != 0 or failed:
+        for l in failed:
+            say(f"    {l}")
+        return row("tests", BAD, f"{len(failed)} failed, {n_ok} passed · {last(out, 1)}")
+    if skipped:
+        js = [l.split()[1] for l in skipped]
+        mark = BAD if state.get("ci") else WARN
+        return row("tests", mark, f"{n_ok} passed, {len(skipped)} skipped, not run: {', '.join(js)} "
+                                  "(jsdom missing: npm i --no-save jsdom, or set NODE_PATH)")
+    row("tests", OK, f"{n_ok} test files passed")
+
+
+def step_leak():
+    gate = os.environ.get("ONETHING_LEAKCK", "")
+    if not gate or not Path(gate).is_file():
+        return row("leak", WARN, "skipped: set ONETHING_LEAKCK to the leak gate script. It holds the private deny list, "
+                                 "so it stays outside this public repo and CI cannot run it")
+    rc, out = sh([gate, "-d", str(REPO)], timeout=600)
+    hits = [l for l in out.splitlines() if re.search(r"\b[1-9]\d* hits|bad ·|rc=[1-9]", l)]
+    row("leak", OK if rc == 0 else BAD, "0 leaks (names, hosts, tokens, history)" if rc == 0
+        else f"leak gate rc {rc}: {last(chr(10).join(hits) or out, 3)}")
+
+
+def build_dist():
+    """sdist + wheel -> tmp/dist · fresh venv with the wheel -> state['exe'] · runs once"""
+    if "exe" in state or state.get("wheel_failed"):
+        return "exe" in state
+    tmp = state["tmp"]
+    dist = tmp / "dist"
+    uv = shutil.which("uv")
+    if uv:
+        rc, out = sh([uv, "build", "--out-dir", str(dist)], timeout=900)
+        how = "uv build"
+    else:
+        rc, out = sh([sys.executable, "-m", "build", "--outdir", str(dist)], timeout=900)
+        how = "python -m build"
+    wheels, sdists = sorted(dist.glob("*.whl")), sorted(dist.glob("*.tar.gz"))
+    if rc != 0 or not wheels or not sdists:
+        state["wheel_failed"] = True
+        row("wheel", BAD, f"{how} failed: {last(out)}" + ("" if uv else " (no uv: `pip install build` first)"))
+        return False
+    whl = wheels[0]
+    names = zipfile.ZipFile(whl).namelist()
+    need = ["onething_cli/kit/bin/onething", "onething_cli/kit/demo/onething.toml", "onething_cli/kit/site/assets/kb.js"]
+    miss = [n for n in need if n not in names]
+    row("wheel", OK if not miss else BAD, f"{how}: {whl.name} ({len(names)} files) + {sdists[0].name}"
+        + (f" · missing in wheel: {', '.join(miss)}" if miss else ""))
+    venv = tmp / "venv"
+    rc, out = sh([sys.executable, "-m", "venv", str(venv)])
+    if rc != 0:
+        state["wheel_failed"] = True
+        return row("wheel", BAD, f"venv failed: {last(out)}") or False
+    pip = [str(venv / "bin" / "python"), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", str(whl)]
+    rc, out = sh(pip)
+    if rc != 0:
+        state["wheel_failed"] = True
+        return row("wheel", BAD, f"pip install of the wheel failed: {last(out)}") or False
+    exe = venv / "bin" / "onething"
+    rc, out = sh([str(exe), "-V"])
+    want = f"{pyproject()['project']['name']} {want_version()}"
+    row("wheel", OK if out.strip() == want else BAD, f"fresh venv: `onething -V` says '{out.strip()}' (want '{want}')")
+    if out.strip() != want:
+        state["wheel_failed"] = True
+        return False
+    state["exe"] = exe
+    return True
+
+
+def step_wheel():
+    build_dist()
+
+
+def step_smoke():
+    if not build_dist():
+        return row("smoke", BAD, "no installed wheel to test (see the wheel row)")
+    exe, tmp = state["exe"], state["tmp"]
+    kit = next((tmp / "venv").glob("lib/python*/site-packages/onething_cli/kit"), None)
+    if not kit or not (kit / "demo").is_dir():
+        return row("smoke", BAD, "installed kit has no demo/ folder")
+    notes = tmp / "notes"
+    shutil.copytree(kit / "demo", notes, ignore=shutil.ignore_patterns("onething.toml"))
+    port, work = free_port(), tmp / "work"
+    (notes / "onething.toml").write_text(
+        (kit / "demo" / "onething.toml").read_text(encoding="utf-8")
+        .replace('work  = "~/.cache/onething-demo"', f'work  = "{work}"')
+        .replace("port = 8020", f"port = {port}"), encoding="utf-8")
+    env = {**os.environ, "ONETHING_CONFIG": str(notes / "onething.toml")}
+    t0 = time.time()
+    rc, out = sh([str(exe), "build"], env=env, timeout=1200)
+    site = work / "site"
+    pages = len(list(site.rglob("*.html"))) if site.is_dir() else 0
+    row("smoke", OK if rc == 0 and pages else BAD, f"`onething build` on the bundled demo: {pages} pages in {time.time() - t0:.0f}s"
+        if rc == 0 and pages else f"`onething build` rc {rc}: {last(out)}")
+    if rc != 0 or not pages:
+        return
+    log = open(tmp / "serve.log", "w")
+    proc = subprocess.Popen([str(exe), "serve"], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        base = f"http://127.0.0.1:{port}"
+        code = 0
+        for _ in range(120):
+            if proc.poll() is not None:
+                break
+            code, _ = http(base + "/")
+            if code == 200:
+                break
+            time.sleep(1)
+        asset = "/assets/kb.js"
+        acode, body = http(base + asset)
+        ok = code == 200 and acode == 200 and len(body) > 100
+        row("smoke", OK if ok else BAD, f"`onething serve` on 127.0.0.1:{port}: / -> {code}, {asset} -> {acode} ({len(body)} bytes)"
+            if ok else f"serve smoke failed: / -> {code}, {asset} -> {acode}, process rc {proc.poll()} · log: "
+            + last((tmp / 'serve.log').read_text(errors='replace'), 3))
+    finally:
+        stop(proc)
+        log.close()
+
+
+def stop(proc):
+    """stop a process group this script started, by its PID"""
+    import signal
+    if proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            proc.terminate()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                proc.kill()
+            proc.wait(5)
+
+
+def step_web():
+    web = os.environ.get("ONETHING_WEB", "")
+    kd = Path(web) / "bin" / "kbdemo" if web else None
+    if not kd or not kd.is_file():
+        return row("web", WARN, "skipped: set ONETHING_WEB to the site repo that has bin/kbdemo")
+    if not build_dist():
+        return row("web", BAD, "no installed wheel to build the demo with (see the wheel row)")
+    out = state["tmp"] / "webdemo"
+    rc, log = sh([str(kd), "--build", "--out", str(out), "--kbkit", str(state["exe"])], timeout=1800)
+    pages = len(list(out.rglob("*.html"))) if out.is_dir() else 0
+    row("web", OK if rc == 0 and pages else BAD, f"{kd.name} built {pages} pages with this exact install -> temp dir"
+        if rc == 0 and pages else f"{kd.name} failed (rc {rc}): {last(log)}")
+    strip = Path(web) / "bin" / "stripsrc"
+    if rc == 0 and strip.is_file():
+        # the site's own pipeline strips comments from the built demo in place, then checks it: do that on a copy
+        cp = state["tmp"] / "webdemo-stripped"
+        shutil.copytree(out, cp)
+        rc2, o2 = sh([str(strip), "--dir", str(cp)], timeout=600)
+        if rc2 == 0:
+            row("web", OK, "stripsrc on a copy of the demo output: comments stripped, no internal word left")
+        else:
+            row("web", WARN, f"stripsrc on a copy of the demo output flags it, rc {rc2}: {last(o2, 2)}"
+                " · the site repo's gate, not a defect of this release")
+    elif rc == 0:
+        row("web", WARN, "no bin/stripsrc in the site repo: output not comment-checked")
+    check_web_page(Path(web))
+
+
+def check_web_page(web):
+    """does the site repo's kit page show this name, version, repo url? (read-only grep)"""
+    meta = pyproject()
+    name, ver = meta["project"]["name"], want_version()
+    repo_url = meta["project"].get("urls", {}).get("Source", "")
+    repo_name = repo_url.rstrip("/").rsplit("/", 1)[-1]
+    port = web / "portfolio"
+    files = [p for p in sorted(port.glob("*.html")) + sorted(port.glob("*.js")) if p.is_file()] if port.is_dir() else []
+    miss = []
+    for p in files:
+        for i, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            rel = f"{p.relative_to(web)}:{i}"
+            for m in re.finditer(r"github\.com/[\w.-]+/([\w.-]+)", line):
+                if re.search(r"kbkit|onething", m.group(1)) and m.group(1).removesuffix(".git") != repo_name:
+                    miss.append(f"{rel} repo url ...{m.group(0)} (want {repo_url})")
+            if re.search(r"\b(?:uv tool install|pipx install|pip install)\b", line) and re.search(r"kbkit|onething", line, re.I) \
+                    and not re.search(rf"install[^\n]*\b{name}\b", line):
+                miss.append(f"{rel} install command names another package: {line.strip()[:80]}")
+            if re.search(r"kbkit|onething", line, re.I):
+                for v in re.findall(r"\bv?(\d+\.\d+\.\d+)\b", line):
+                    if v != ver and not re.search(r"\d+\.\d+\.\d+\.\d+", line):
+                        miss.append(f"{rel} version {v} (want {ver}): {line.strip()[:80]}")
+    page = port / "kbkit.html"
+    if page.is_file() and name != "kbkit":
+        lines = page.read_text(encoding="utf-8", errors="replace").splitlines()
+        old = [i for i, l in enumerate(lines, 1) if re.search(r"\bkbkit\b", l, re.I)
+               and not re.search(r"__kbkit|kbkit/demo|kbkit\.html|\.kbkit", l)]
+        if old:
+            miss.append(f"portfolio/kbkit.html still calls it kbkit on {len(old)} line(s), first: "
+                        f"{', '.join(f'kbkit.html:{i}' for i in old[:6])}")
+    if not files:
+        return row("web", WARN, "no portfolio/ pages found to check name/version/url")
+    if miss:
+        for m in miss[:12]:
+            say(f"    · {m}")
+        return row("web", WARN, f"{len(miss)} spot(s) on the site pages do not match {name} {ver} / {repo_url} (listed above)")
+    row("web", OK, f"site pages agree: name {name}, version {ver}, repo {repo_url}")
+
+
+def step_plan():
+    ver, name = want_version(), pyproject()["project"]["name"]
+    top, notes = changelog_top()
+    tag = f"v{ver}"
+    rc, tags = sh(["git", "tag", "--list", tag])
+    rc, br = sh(["git", "rev-parse", "--abbrev-ref", "HEAD"])
+    say("  A real release would (NOT done now, dry run):")
+    say(f"    1. git tag -a {tag} -m '{name} {ver}'      (tag {'ALREADY EXISTS' if tags.strip() else 'is free'})")
+    say(f"    2. git push origin {br} {tag}")
+    say(f"    3. gh release create {tag} --title '{name} {ver}' --notes-file <CHANGELOG section below>  (+ attach dist/*)")
+    say("    4. uv publish   <- not part of this script; PyPI is a separate, deliberate decision")
+    say("    repo visibility is never changed by this script.")
+    say("    --- release notes (CHANGELOG.md, top entry) ---")
+    for l in (notes or "(none: add a CHANGELOG.md entry)").splitlines()[:25]:
+        say(f"    | {l}")
+    row("plan", OK if top == ver and notes else BAD, f"tag {tag}, push, release notes {len(notes.splitlines())} line(s) printed above")
+
+
+STEPS = {"tree": step_tree, "version": step_version, "tests": step_tests, "leak": step_leak,
+         "wheel": step_wheel, "smoke": step_smoke, "web": step_web, "plan": step_plan}
+
+
+def usage(out=sys.stdout):
+    print(__doc__.strip(), file=out)
+
+
+def main(argv):
+    if not argv:
+        usage()
+        return 0
+    dry = ci = keep = False
+    steps = None
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("-h", "--help"):
+            usage()
+            return 0
+        if a in ("-V", "--version"):
+            print(f"release {VERSION}")
+            return 0
+        if a in ("-l", "--list"):
+            for s in ALL:
+                print(s + ("  (in --ci)" if s in CI else ""))
+            return 0
+        if a in ("-n", "--dry-run"):
+            dry = True
+        elif a in ("-c", "--ci"):
+            ci = dry = True
+        elif a in ("-k", "--keep"):
+            keep = True
+        elif a in ("-s", "--steps"):
+            i += 1
+            if i >= len(argv):
+                print("release: --steps needs a comma list (try --list)", file=sys.stderr)
+                return 2
+            steps = [s for s in argv[i].split(",") if s]
+        else:
+            print(f"release: unknown argument {a} (try --help)", file=sys.stderr)
+            return 2
+        i += 1
+    if not dry:
+        print("release: only --dry-run exists for now; a real release is deliberately not scripted (try --help)", file=sys.stderr)
+        return 2
+    steps = steps or (CI if ci else ALL)
+    unknown = [s for s in steps if s not in STEPS]
+    if unknown:
+        print(f"release: unknown step {', '.join(unknown)} (try --list)", file=sys.stderr)
+        return 2
+    state["ci"] = ci
+    state["tmp"] = Path(tempfile.mkdtemp(prefix="onething-release."))
+    say(f"release dry run · {pyproject()['project']['name']} {want_version()} · temp {state['tmp']}")
+    try:
+        for s in steps:
+            say(f"▶ {s}")
+            n = len(rows)
+            try:
+                STEPS[s]()
+            except Exception as e:      # noqa: BLE001 — a crashing step is a ✘ row, the rest still runs
+                row(s, BAD, f"step crashed: {type(e).__name__}: {e}")
+            if len(rows) == n:
+                row(s, WARN, "step reported nothing")
+    finally:
+        if keep:
+            say(f"kept {state['tmp']}")
+        else:
+            shutil.rmtree(state["tmp"], ignore_errors=True)
+    say("")
+    say("step     result  detail")
+    for s in steps:
+        mine = [r for r in rows if r[0] == s]
+        mark = BAD if any(r[1] == BAD for r in mine) else WARN if any(r[1] == WARN for r in mine) else OK
+        say(f"{s:8} {mark:6}  " + " · ".join(r[2] for r in mine)[:170])
+    bad = [s for s in steps if any(r[0] == s and r[1] == BAD for r in rows)]
+    warn = [s for s in steps if s not in bad and any(r[0] == s and r[1] == WARN for r in rows)]
+    if bad:
+        say(f"\n✘ not ready: {', '.join(bad)} failed · fix, then: bin/release --dry-run --steps {','.join(bad)}")
+        return 1
+    say(f"\n✔ ready (dry run){' · ⚠️ look at: ' + ', '.join(warn) if warn else ''} · nothing was pushed, tagged or published")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
