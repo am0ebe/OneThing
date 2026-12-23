@@ -163,6 +163,15 @@ tests/           hermetic tests (fake trees in tmp dirs) · JS tests run under j
 `onething test` runs everything. The JS tests need jsdom (`npm i --no-save jsdom` in the repo);
 without it they are skipped and the summary says so.
 
+## Releasing
+
+`bin/release --dry-run` is the one command before a release: clean tree, one version everywhere
+(`pyproject.toml`, `bin/onething`, README, top `CHANGELOG.md` entry), all tests, wheel + sdist installed
+into a fresh venv, a build and a short serve of the bundled demo, and a printout of the tag, push and
+release notes a real release would use. It pushes, tags and publishes nothing. `bin/release --ci` is the
+subset CI runs. Optional checks switch on with `ONETHING_LEAKCK` (a leak gate script) and `ONETHING_WEB`
+(a site repo with `bin/kbdemo`); without them those rows show a ⚠️ skip.
+
 ## License
 
 MIT — see [LICENSE](LICENSE). Vendored mermaid and plotly.js keep their MIT licenses.
