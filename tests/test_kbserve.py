@@ -216,6 +216,40 @@ def main():
     check(st == 200 and sc == "- old line\n- idea from the phone\n    second line\n", "capture appends a bullet to inbox.md")
     st, _ = req(base, "/api/capture", {"text": "x"})
     check(st == 401, "capture without token -> 401")
+    # a blank line inside a capture was once written as a spaces-only line: todo parsers split the item there
+    (go / "inbox.md").write_text("")
+    st, _ = req(base, "/api/capture", {"text": "para one\n\n   \npara two"}, token="s3cret")
+    cap = (go / "inbox.md").read_text()
+    check(st == 200 and cap == "- para one\n    ·\n    ·\n    para two\n" and not any(l != "" and not l.strip() for l in cap.split("\n")),
+          f"multi-line capture: blank lines become `·`, no spaces-only line ({cap!r})")
+    # /api/save once checked the mtime OUTSIDE the write lock, so an item patch landing between check and write was
+    # overwritten. Replay: right after save reads the mtime, a second writer (read-modify-write under app.wlock) arrives.
+    race = go / "home" / "race.md"
+    race.write_text("# race\n\n- line\n")
+    mt0, fired, done = kbserve.mtime_ns, [], threading.Event()
+
+    def patch():
+        with app.wlock:
+            race.write_text(race.read_text() + "- PATCH by the other writer\n")
+        done.set()
+
+    def mt(p):
+        m = mt0(p)
+        if Path(p).name == "race.md" and not fired:
+            fired.append(1)
+            threading.Thread(target=patch, daemon=True).start()
+            done.wait(0.5)                                               # unlocked check: the patch gets in here, unseen
+        return m
+    kbserve.mtime_ns = mt
+    try:
+        st, _ = req(base, "/api/save", data={"p": "home/race.md", "text": "# race\n\n- line SAVED\n", "mtime": mt0(race)}, token="s3cret")
+    finally:
+        kbserve.mtime_ns = mt0
+    done.wait(3)
+    rt = race.read_text()
+    race.unlink()
+    check(st == 200 and fired and "SAVED" in rt and "PATCH by the other writer" in rt,
+          f"save: mtime check + write under one lock, a writer arriving in between waits, nothing lost ({rt!r})")
     (go / "inbox.md").write_text("- last line, no newline")              # some editors save without the final \n
     st, j = req(base, "/api/capture", {"text": "next"}, token="s3cret")
     check(st == 200 and (go / "inbox.md").read_text() == "- last line, no newline\n- next\n", "capture always starts on a new line")
