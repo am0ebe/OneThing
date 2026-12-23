@@ -17,6 +17,9 @@ First release. The project started as `kbkit` and is now called `onething`; the 
 - Editor: a double submit writes a capture once; text typed while a save is in flight stays marked unsaved.
 - Links to files the site does not carry (scripts, `.tsv`, `.ods`, folders) render as a marked label instead of a 404; a target that exists nowhere stays a link, so the link check still reports it.
 - Editor: two bullets with the very same text can be edited from the page (the page sends which one; anything that does not match is refused); the conflict dialog now shows what changed on disk before you overwrite it.
+- Fix: a stray `</x` in a note (a shell redirect such as `</dev/zero` in a code span) made the renderer silently drop the rest of the page. Such text is now shielded before rendering and shown as typed.
+- Fix: the label for a file the site does not carry was invisible, because its class was also the find filter's "hide this block" class. Found in a real browser; the class is now `kb-away`.
+- Links to a file that was moved (a folder reorg) are healed on the page when exactly one file of that name exists; the tooltip says where it went, and `links --fix` remains the repair for the md file.
 - `links`: a mistyped flag is an error (exit 2) instead of a silent report-only run.
 - Design: `theme/kb_tokens.css` (type, spacing, state colours, 44px touch targets, focus ring), stronger card borders and page titles, today page aligned with its title. `tests/test_tokens.py` holds every text pair at 4.5:1 or better in both schemes.
 - Fixes: git worktrees stay off the site, raw html lines are not links, scrolling no longer clobbers a view's URL hash, a MkDocs venv whose interpreter is gone is rebuilt.

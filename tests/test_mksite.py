@@ -313,7 +313,7 @@ def test_hook():
         dests = {"projects/x/notes.html", "projects/x/todo.html", "projects/x/pic.png", "projects/y/index.html", "index.html"}
         ol = lambda s, page="projects/x/todo.html": hook.off_links(s, page, dests, str(g))   # noqa: E731
         o = ol('<p><a href="bin/tool">tool</a> · <a class="x" href="a%20b.tsv#r2"><code>scores</code></a> · <a href="bin/">dir</a></p>')
-        check(o.count("<a ") == 0 and o.count('<span class="kb-off"') == 3 and ">tool</span>" in o and "<code>scores</code></span>" in o
+        check(o.count("<a ") == 0 and o.count('<span class="kb-away"') == 3 and ">tool</span>" in o and "<code>scores</code></span>" in o
               and "projects/x/bin/tool" in o and "projects/x/a b.tsv" in o, "file not on the site (also quoted name, anchor, folder) -> label + where it lives")
         keep = ('<a href="notes.html#top">n</a> <a href="pic.png">p</a> <a href="../y/">y</a> <a href="https://x.example/bin/tool">w</a> '
                 '<a href="#top">t</a> <a href="mailto:a@b.example">m</a> <a href="/board.html">b</a> <a href="../../../other/x.pdf">out</a>')
@@ -321,8 +321,59 @@ def test_hook():
         rot = '<a href="bin/nope.py">gone</a> <a href="nope.md">gone2</a>'
         check(ol(rot) == rot, "a target that exists nowhere stays a link (real rot, the checker reports it)")
         ab = ol(f'<a href="{g}/projects/x/notes.md#top">a</a> <a href="{g}/projects/x/bin/tool">k</a>', "area/deep/page.html")
-        check('<a href="../../projects/x/notes.html#top">a</a>' in ab and ab.count("kb-off") == 1, "absolute path into the tree: on the site -> page link, else label")
+        check('<a href="../../projects/x/notes.html#top">a</a>' in ab and ab.count("kb-away") == 1, "absolute path into the tree: on the site -> page link, else label")
         check(hook.off_links('<a href="bin/tool">t</a>', "projects/x/todo.html", dests, "") == '<a href="bin/tool">t</a>', "no root known -> no-op")
+        # a folder reorg breaks every inbound link at once: exactly one file of that name on the site -> healed
+        names = {"plan.md": ("area/money/plan.html",), "notes.md": ("projects/x/notes.html", "area/notes.html", "area/sub/notes.html"),
+                 "log.md": ("projects/y/log.html", "area/log.html")}
+        mv = lambda s, page="projects/x/todo.html": hook.off_links(s, page, dests, str(g), names)   # noqa: E731
+        o = mv('<a class="k" href="../../area/plan.md#goals">plan</a>')
+        check('href="../../area/money/plan.html#goals"' in o and 'data-kb-moved="1"' in o and "moved to area/money/plan.html" in o and 'class="k"' in o,
+              f"moved file, one of that name -> link healed, anchor kept, tip says where ({o})")
+        o = mv('<a href="../../area/old/notes.md">n</a> <a href="../../other/log.md">l</a>')
+        check('href="../../area/old/notes.md"' in o and 'href="../../other/log.md"' in o and "data-kb-moved" not in o,
+              "several look-alikes (two under the same top folder, or none there) -> left alone, no guess")
+        o = mv('<a href="../../area/gone/log.md">l</a> <a title="mine" href="../../area/plan.md">p</a> <a href="../../area/plan/">d</a>')
+        check('href="../../area/log.html"' in o and o.count("title=") == 2 and 'title="mine"' in o and 'href="../../area/plan/"' in o,
+              "several, one under the dead target's top folder -> that one · an own title is kept · a folder link is never healed")
+        check(mv('<a href="bin/tool">t</a>').count("kb-away") == 1 and mv('<a href="nope.md">x</a>') == '<a href="nope.md">x</a>',
+              "a file that exists off the site still wins as a label · unknown name stays a link")
+    # the label's class must not be a class the stylesheets hide (it once was the find filter's hide class: text gone)
+    import re as _re
+    lab = hook.off_links('<a href="README.md.x">t</a><a href="tests/">d</a>', "index.html", {"index.html"}, str(REPO))   # tests/ exists, is no page
+    cls = (_re.search(r'<span class="([\w-]+)"', lab) or [None, ""])[1]
+    ROOT = REPO
+    css = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "site" / "assets").glob("*.css"))
+    css = _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)
+    hid = [sel.strip()[:60] for sel, body in _re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+           if _re.search(r"\." + _re.escape(cls) + r"(?![\w-])", sel) and _re.search(r"display\s*:\s*none", body)]
+    js = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "site" / "assets").glob("*.js"))
+    check(cls == "kb-away" and not hid and f'"{cls}"' not in js and f".{cls}" in css,
+          f"label class `{cls}`: styled, hidden by no css rule, toggled by no js ({hid})")
+    # a stray `</x` (shell redirect in a code span) must not eat the rest of the page
+    kill = ("# t\n\n- a shell `read -t 2 _ </dev/zero` as a \"sleep\" · it's bad\n\n### next head\n\n- kept `</div>` · <details><summary>s</summary>in</details>\n"
+            "\n```\ncat </dev/null\n```\n\n    indented </dev/urandom\n\ntail it's here\n")
+    sh = hook.shield(kill)
+    check(sh.count(hook._LT) == 3 and "</div>" in sh and "</summary>" in sh and "</details>" in sh,
+          f"shield: every stray `</x` (code span, fence, indented) marked, real end tags untouched ({sh.count(hook._LT)})")
+    same = "a < b · x <- y · `<div` · <!-- c --> · </> · </2"
+    check(hook.shield(same) == same and hook.unshield("plain") == "plain", "shield: only `</letter`, everything else byte-identical")
+    check(hook.unshield(sh).count("&lt;/dev/") == 3 and hook._LT not in hook.unshield(sh), "unshield: back to &lt;, none left")
+    try:
+        import markdown as _mdlib
+    except ImportError:
+        _mdlib = None
+        skip("python-markdown not importable here: run with the site venv for the real-renderer check")
+    if _mdlib:
+        ext = ["toc", "tables", "md_in_html"]
+        raw = _mdlib.markdown(kill, extensions=ext)
+        fixed = hook.unshield(_mdlib.markdown(hook.shield(kill), extensions=ext))
+        check("next head" in fixed and "tail it" in fixed and "&lt;/dev/zero</code>" in fixed and "<summary>s</summary>" in fixed and hook._LT not in fixed,
+              "real renderer + shield: the whole page is there, the code shows `</dev/zero`, real html intact")
+        if "next head" in raw:
+            skip("this python-markdown keeps the page without the shield (fixed upstream?): the shield is harmless")
+        else:
+            check(True, "... and without the shield the same text loses everything after the code span (the bug is real here)")
     p = '<pre class="mermaid"><code>graph TD\nA--&gt;B</code></pre><script src="../assets/javascripts/bundle.abc.js"></script>'
     mo = hook.mermaid_tag(p, "a/b.html")
     check(mo.index("vendor/mermaid") < mo.index("bundle.") and 'data-src="graph TD\nA--&gt;B"' in mo and "../assets/vendor/" in mo,

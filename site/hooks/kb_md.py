@@ -204,9 +204,28 @@ def on_post_build(config):
             f.write(stub_html(alias, target))
 
 
+# -- a stray `</x` must not eat the rest of the page -------------------------------
+# Python-Markdown's raw-html pass runs before code spans exist, so `read _ </dev/zero` (in a code
+# span or in prose) looks like an end tag. The html parser then searches for its `>` and skips
+# quoted text on the way: one apostrophe later, everything up to the end of the file is "inside the
+# tag" and silently dropped (no warning, the build is green). Shield: the `<` of every `</letter…`
+# that is NOT a plain end tag (`</div>` · `</summary >`) becomes a Unicode noncharacter before
+# markdown runs, and `&lt;` again on the finished page. The md file is never touched.
+_LT = "\ufdd0"
+_STRAY_END = re.compile(r"</(?=[A-Za-z])(?![A-Za-z][A-Za-z0-9:-]*\s*>)")
+
+
+def shield(md: str) -> str:
+    return _STRAY_END.sub(_LT + "/", md) if "</" in md else md
+
+
+def unshield(html: str) -> str:
+    return html.replace(_LT, "&lt;") if _LT in html else html
+
+
 def on_page_markdown(markdown, page, config, files):
     md = alias_links(markdown, page.file.src_uri, ALIASES)
-    return loosen(callouts(md))
+    return shield(loosen(callouts(md)))
 
 
 # -- stable decision-record anchors ---------------------------------------------
@@ -263,12 +282,20 @@ def stable_records(html: str, toc=None) -> str:
 # the tree that IS on the site is rewritten to the page.
 _A = re.compile(r'<a\s([^>]*?)href="([^"]*)"([^>]*)>(.*?)</a>', re.S)
 _SCHEME = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|#)")
-_DESTS: tuple = (None, frozenset())
+_DESTS: tuple = (None, frozenset(), {})
 
 
-def off_links(html: str, page_dest: str, dests, root_dir: str) -> str:
-    """page_dest = this page's site path (`projects/x/notes.html`) · dests = every site path · root_dir = the notes tree."""
+def _top(rel: str) -> str:
+    return rel.split("/")[0]
+
+
+def off_links(html: str, page_dest: str, dests, root_dir: str, names=None) -> str:
+    """page_dest = this page's site path (`projects/x/notes.html`) · dests = every site path · root_dir = the notes tree ·
+    names = {source file name: (site paths)}: a target that is gone but has exactly ONE file of that name on the site
+    (several: the one under the dead target's own top folder) is healed to it, with `title="moved to …"`, because a
+    folder reorg breaks every inbound link at once. The md keeps its stale link: `chklinks --fix` is the real repair."""
     import html as _h
+    names = names or {}
     from urllib.parse import unquote
     if not root_dir or "<a " not in html:
         return html
@@ -296,24 +323,36 @@ def off_links(html: str, page_dest: str, dests, root_dir: str) -> str:
                 return m.group(0)                     # a normal on-site link
             url = os.path.relpath(hit, here or ".").replace("\\", "/") + (sep + frag if frag else "")
             return f'<a {pre}href="{_h.escape(url, quote=True)}"{post}>{inner}</a>'
-        if not os.path.lexists(os.path.join(root_dir, rel)):
-            return m.group(0)                         # exists nowhere: real rot, stays a link
-        tip = f"not on the site (md + images only) · in the notes folder: {rel}{'/' if isdir else ''}"
-        return f'<span class="kb-off" title="{_h.escape(tip, quote=True)}">{inner}</span>'
+        if os.path.lexists(os.path.join(root_dir, rel)):
+            tip = f"not on the site (md + images only) · in the notes folder: {rel}{'/' if isdir else ''}"
+            return f'<span class="kb-away" title="{_h.escape(tip, quote=True)}">{inner}</span>'
+        c = () if isdir else names.get(os.path.basename(rel), ())
+        if len(c) > 1:
+            c = [x for x in c if _top(x) == _top(rel)]
+        if len(c) != 1:
+            return m.group(0)                         # exists nowhere (or several look-alikes): real rot, stays a link
+        url = os.path.relpath(c[0], here or ".").replace("\\", "/") + (sep + frag if frag else "")
+        tip = "" if "title=" in pre + post else f' title="{_h.escape("moved to " + c[0] + " · the link in the md file is stale", quote=True)}"'
+        return f'<a {pre}href="{_h.escape(url, quote=True)}"{post} data-kb-moved="1"{tip}>{inner}</a>'
 
     return _A.sub(fix, html)
 
 
-def _dests(files) -> frozenset:
+def _dests(files) -> tuple:
+    """(every site path, {source file name: (site paths)}) · built once per build."""
     global _DESTS
     if _DESTS[0] is not files:
-        _DESTS = (files, frozenset(f.dest_uri for f in files))
-    return _DESTS[1]
+        names: dict = {}
+        for f in files:
+            names.setdefault(os.path.basename(f.src_uri), []).append(f.dest_uri)
+        _DESTS = (files, frozenset(f.dest_uri for f in files), {k: tuple(v) for k, v in names.items()})
+    return _DESTS[1], _DESTS[2]
 
 
 def on_page_content(html, page, config, files):
     html = stable_records(html, getattr(page, "toc", None))
-    return off_links(html, page.file.dest_uri, _dests(files), root_abs())
+    dests, names = _dests(files)
+    return off_links(html, page.file.dest_uri, dests, root_abs(), names)
 
 
 MERMAID_JS = "assets/vendor/mermaid-11.17.2.min.js"     # pinned npm tarball · a bump = a new file name here + in site/assets/vendor
@@ -349,4 +388,4 @@ def mermaid_tag(output: str, page_url: str, js: str = MERMAID_JS) -> str:
 
 
 def on_post_page(output, page, config):
-    return mermaid_tag(output, getattr(page, "url", "") or "")
+    return unshield(mermaid_tag(output, getattr(page, "url", "") or ""))
