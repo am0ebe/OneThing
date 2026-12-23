@@ -258,7 +258,8 @@
       if (!cur) return;                            // editor closed meanwhile
       if (j.__status === 409) {
         // changed on disk (another editor or device) since we loaded it
-        if (overwrite !== true && window.confirm("⚠ file changed on disk since you opened it.\nOK = overwrite with mine · Cancel = keep editing (mine stays as draft)")) {
+        if (overwrite !== true && window.confirm("⚠ file changed on disk since you opened it.\n" + diskDiff(cur.orig, j.text) +
+                                                 "\nOK = overwrite with mine (the + lines are lost) · Cancel = keep editing (mine stays as draft)")) {
           cur.mtime = j.mtime; save(true); return;
         }
         status("conflict — not saved", "err"); return;
@@ -276,6 +277,23 @@
     }).catch(function () { saving = false; status("server unreachable — kept as draft", "err"); });
   }
   var saving = false;
+  /* the conflict dialog was blind ("overwrite?" without saying what dies): what the OTHER writer did = disk now
+     against the text you opened. Common head and tail lines are cut off -> the changed run, at most 3 lines a side. */
+  function diskDiff(orig, disk) {
+    if (typeof disk !== "string" || typeof orig !== "string") return "";
+    var a = orig.split("\n"), b = disk.split("\n"), s = 0, ea = a.length, eb = b.length;
+    while (s < ea && s < eb && a[s] === b[s]) s++;
+    while (ea > s && eb > s && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+    if (s === ea && s === eb) return "(same text on disk, only the timestamp moved)\n";
+    var cutl = function (l) { l = l.trim(); return l.length > 70 ? l.slice(0, 69) + "…" : l; };
+    var show = function (arr, lo, hi, sign) {
+      var out = arr.slice(lo, Math.min(hi, lo + 3)).map(function (l) { return sign + " " + cutl(l); });
+      if (hi - lo > 3) out.push(sign + " … +" + (hi - lo - 3) + " more");
+      return out;
+    };
+    return "on disk, from line " + (s + 1) + ": " + (eb - s) + " line(s) new · " + (ea - s) + " gone\n" +
+           show(b, s, eb, "+").concat(show(a, s, ea, "−")).join("\n") + "\n";
+  }
   function waitRebuild(from, say) {                // poll until the tree has the new version, then reload
     var t0 = Date.now();
     say = say || status;
@@ -624,8 +642,25 @@
       if (j.__status !== 200) { KB.toast("not saved: " + (j.err || j.__status)); return; }
       var lines = j.text.split("\n"), i = findBullet(lines, li);
       if (i < 0) { KB.toast("can't pin this bullet in the md -> use ✎ full md"); return; }
-      then(p, lines[i]);
+      then(p, lines[i], whichOf(lines, i));
     }).catch(function () { KB.toast("server unreachable"); });
+  }
+  /* twins (`- [ ] tests green` under 2 items): the line's hash names both, so the server refused both (409).
+     The tie-break sent along = n-th of cnt same lines + the parent bullet line (= kbitems.parent) · one of a kind -> null */
+  function whichOf(lines, i) {
+    var nth = 0, cnt = 0, fence = false, up = "", ind = indentOf(lines[i]);
+    for (var j = 0; j < lines.length; j++) {
+      if (/^\s*(```|~~~)/.test(lines[j])) { fence = !fence; continue; }
+      if (fence || lines[j] !== lines[i]) continue;
+      if (j === i) nth = cnt;
+      cnt++;
+    }
+    if (cnt < 2) return null;
+    for (var k = i - 1; k >= 0; k--) {
+      if (/^#{1,6}\s/.test(lines[k])) break;
+      if (/^\s*- /.test(lines[k]) && indentOf(lines[k]) < ind) { up = lines[k]; break; }
+    }
+    return { nth: nth, cnt: cnt, up: up };
   }
   function postItem(body, msg) {
     return api("item", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
@@ -638,7 +673,7 @@
     }).catch(function () { KB.toast("server unreachable"); });
   }
   function itemEdit(li) {
-    srcLine(li, function (p, line) {
+    srcLine(li, function (p, line, which) {
       ensureBm();
       var m = line.match(/^(\s*)- (.*)$/), cur = m ? m[2] : line;
       bm.innerHTML = '<div class="kbc-box"><div class="kbm-t">✎ edit this bullet (its md line)</div>' +
@@ -648,7 +683,7 @@
       var ta = bm.querySelector("textarea"), go = function () {
         var v = ta.value.trim();
         if (!v || v === cur) { closeMenu(); return; }
-        closeMenu(); postItem({ p: p, line: line, op: "edit", text: v }, "✎ saved");
+        closeMenu(); postItem({ p: p, line: line, which: which, op: "edit", text: v }, "✎ saved");
       };
       ta.value = cur;
       bm.querySelector('[data-a="ok"]').addEventListener("click", go);
@@ -658,7 +693,7 @@
     });
   }
   function itemDelete(li) {
-    srcLine(li, function (p, line) { li.classList.add("kb-moving"); postItem({ p: p, line: line, op: "delete" }, "🗑 deleted"); });
+    srcLine(li, function (p, line, which) { li.classList.add("kb-moving"); postItem({ p: p, line: line, which: which, op: "delete" }, "🗑 deleted"); });
   }
   function lastUndo() {
     var u = dget(UNDO_K);
@@ -1173,5 +1208,6 @@
                            commentAt: commentAt, blockLine: blockLine, tickAt: tickAt },
                     _task: { set: setTask, secs: secsOf, toggle: toggleTask, note: addNote, done: doneMove },
                     _habitTick: habitTick, _lineUrl: lineUrl, _linkRel: linkRel,
-                    _item: { edit: itemEdit, del: itemDelete, undo: itemUndo, last: lastUndo } };
+                    _item: { edit: itemEdit, del: itemDelete, undo: itemUndo, last: lastUndo },
+                    _which: whichOf, _diskDiff: diskDiff, _save: save, _sendCapture: sendCapture, _mutate: mutate };
 })();

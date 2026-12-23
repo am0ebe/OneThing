@@ -259,6 +259,9 @@ html.kb-modal, html.kb-modal body { overflow: hidden; }
 .kbe-stat { font-size: .75rem; color: var(--kb-ink-muted, #999); white-space: nowrap; }
 .kbe-stat.ok { color: var(--kb-accent, #5c6bc0); }
 .kbe-stat.err { color: var(--kb-err, #e57373); }
+/* a link to a file in the notes folder that the site does not carry (script · tsv · ods · folder): the label stays */
+.md-typeset .kb-off { border-bottom: 1px dotted var(--kb-ink-muted, #999); cursor: help; }
+.md-typeset .kb-off::after { content: " ⌂"; font-size: var(--kb-fs-xs, .7rem); color: var(--kb-ink-muted, #999); }
 .kbe-save { opacity: .5; }
 #kb-editor.dirty .kbe-save { opacity: 1; background: var(--kb-accent, #5c6bc0) !important; color: var(--kb-accent-ink, #fff) !important; border-color: transparent !important; }
 #kb-editor.dirty .kbe-name::before { content: "● "; color: var(--kb-accent, #5c6bc0); }

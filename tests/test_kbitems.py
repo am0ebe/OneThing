@@ -222,6 +222,24 @@ def main():
     nosec = [x for x in out if x != "## 👀"]
     check(raises(lambda: K.undo(nosec, rec), K.Miss), "undo delete when its section is gone -> Miss")
 
+    print("\n[twins: the very same line under 2 items]")
+    TW = "## 👀\n- item a\n    - [ ] tests green\n- item b\n    - [ ] tests green\n    - [ ] tests green\n"
+    tl, tk = L(TW), K.key("    - [ ] tests green")
+    check(raises(lambda: K.find(tl, tk), K.Miss), "no tie-break -> Miss (never a guess)")
+    check(K.parent(tl, 2) == "- item a" and K.parent(tl, 5) == "- item b" and K.parent(tl, 1) == "", "parent = the bullet it hangs under · top = ''")
+    check(K.find(tl, tk, {"nth": 1, "cnt": 3, "up": "- item b"})[0] == 4, "n-th of cnt + parent -> the right twin")
+    out, rec, _ = K.apply(tl, "edit", tk, {"text": "[x] tests green", "which": {"nth": 0, "cnt": 3, "up": "- item a"}}, "1223")
+    check(out[2] == "    - [x] tests green" and out[4] == tl[4] and out[5] == tl[5] and K.undo(out, rec) == tl, "edit one twin: the other 2 untouched · undo = same")
+    out, rec, _ = K.apply(tl, "delete", tk, {"which": {"nth": 2, "cnt": 3, "up": "- item b"}}, "1223")
+    check(out == tl[:5] + tl[6:], "delete the 3rd twin only")
+    for bad, y in (({"nth": 1, "cnt": 2, "up": "- item b"}, "count changed since the page read it"),
+                   ({"nth": 1, "cnt": 3, "up": "- item a"}, "parent is not the one the page saw"),
+                   ({"nth": 3, "cnt": 3, "up": "- item b"}, "nth out of range"), ({"nth": -1, "cnt": 3, "up": "- item b"}, "negative nth"),
+                   ({"nth": "1", "cnt": 3, "up": "- item b"}, "nth not a number"), ({"nth": True, "cnt": 3, "up": "- item a"}, "nth = bool"),
+                   ({"nth": 1, "cnt": 3}, "no parent sent"), ({}, "empty hint")):
+        check(raises(lambda: K.find(tl, tk, bad), K.Miss), f"twin hint refused: {y}")
+    check(raises(lambda: K.apply(tl, "edit", tk, {"text": "x", "which": "0"}, "1223"), K.Miss), "which is not a dict -> Miss, no crash")
+
     print("\n[http · /api/item]")
     root, site = TMP / "root", TMP / "site"
     (root / "pr" / "garden").mkdir(parents=True)

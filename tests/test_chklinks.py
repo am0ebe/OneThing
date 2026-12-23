@@ -61,6 +61,12 @@ def main():
         rep = json.loads(r.stdout or "{}")
         raws = {src: [raw for raw, _ in v] for src, v in rep.items()}
         check(r.returncode == 1, "broken -> exit 1")
+        before = {p: p.read_text() for p in Path(root).rglob("*.md")}
+        for bad in ("--fxi", "--nope", "-x"):
+            rb = run(env, root, bad)
+            check(rb.returncode == 2 and "unknown argument" in rb.stderr and not rb.stdout, f"mistyped flag {bad} -> exit 2 + error, no scan")
+        check(run(env, root, "--fix", "--fxi").returncode == 2 and before == {p: p.read_text() for p in Path(root).rglob("*.md")},
+              "--fix plus a mistyped flag -> exit 2, nothing rewritten")
         check("nope.md" in raws.get("a.md", []), "real broken link reported")
         check("also_gone.md" in raws.get("a.md", []), "lone backtick does not mask past a blank line")
         check(not any("some link" in x or "y z" in x or "not/a/link" in x for x in raws.get("a.md", [])),

@@ -304,6 +304,25 @@ def test_hook():
     check('<h2 id="adr-005">' in out and 'href="#adr-005"' in out and 'id="adr-005-2026-01-20-title-proposed" class="kb-alias"' in out,
           "decision heading -> stable id, old slug kept as alias")
     check('<li id="adr-028">' in hook.stable_records("<li><strong>ADR-028</strong> x</li>"), "decision bullet gets an id")
+    # a link to a file in the tree that the site does not carry = a marked label, not a 404
+    with tempfile.TemporaryDirectory() as _t:
+        g = Path(_t) / "notes"
+        (g / "projects" / "x" / "bin").mkdir(parents=True)
+        (g / "projects" / "x" / "bin" / "tool").write_text("#!/bin/sh\n")
+        (g / "projects" / "x" / "a b.tsv").write_text("x\n")
+        dests = {"projects/x/notes.html", "projects/x/todo.html", "projects/x/pic.png", "projects/y/index.html", "index.html"}
+        ol = lambda s, page="projects/x/todo.html": hook.off_links(s, page, dests, str(g))   # noqa: E731
+        o = ol('<p><a href="bin/tool">tool</a> · <a class="x" href="a%20b.tsv#r2"><code>scores</code></a> · <a href="bin/">dir</a></p>')
+        check(o.count("<a ") == 0 and o.count('<span class="kb-off"') == 3 and ">tool</span>" in o and "<code>scores</code></span>" in o
+              and "projects/x/bin/tool" in o and "projects/x/a b.tsv" in o, "file not on the site (also quoted name, anchor, folder) -> label + where it lives")
+        keep = ('<a href="notes.html#top">n</a> <a href="pic.png">p</a> <a href="../y/">y</a> <a href="https://x.example/bin/tool">w</a> '
+                '<a href="#top">t</a> <a href="mailto:a@b.example">m</a> <a href="/board.html">b</a> <a href="../../../other/x.pdf">out</a>')
+        check(ol(keep) == keep, "on-site page, image, folder index, external, anchor, mailto, site-absolute, outside the tree = untouched")
+        rot = '<a href="bin/nope.py">gone</a> <a href="nope.md">gone2</a>'
+        check(ol(rot) == rot, "a target that exists nowhere stays a link (real rot, the checker reports it)")
+        ab = ol(f'<a href="{g}/projects/x/notes.md#top">a</a> <a href="{g}/projects/x/bin/tool">k</a>', "area/deep/page.html")
+        check('<a href="../../projects/x/notes.html#top">a</a>' in ab and ab.count("kb-off") == 1, "absolute path into the tree: on the site -> page link, else label")
+        check(hook.off_links('<a href="bin/tool">t</a>', "projects/x/todo.html", dests, "") == '<a href="bin/tool">t</a>', "no root known -> no-op")
     p = '<pre class="mermaid"><code>graph TD\nA--&gt;B</code></pre><script src="../assets/javascripts/bundle.abc.js"></script>'
     mo = hook.mermaid_tag(p, "a/b.html")
     check(mo.index("vendor/mermaid") < mo.index("bundle.") and 'data-src="graph TD\nA--&gt;B"' in mo and "../assets/vendor/" in mo,

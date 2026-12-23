@@ -15,5 +15,8 @@ First release. The project started as `kbkit` and is now called `onething`; the 
 - Server hardening: malformed requests (bad `Content-Length`, a non-string path, a non-ascii token) get a 400/401/404 instead of a dropped connection; a save checks and writes under one lock; missing pages show the built 404 page.
 - `cal`: an event counts as deleted only on a real not-found answer. A login or server error is no longer read as "deleted on the phone".
 - Editor: a double submit writes a capture once; text typed while a save is in flight stays marked unsaved.
+- Links to files the site does not carry (scripts, `.tsv`, `.ods`, folders) render as a marked label instead of a 404; a target that exists nowhere stays a link, so the link check still reports it.
+- Editor: two bullets with the very same text can be edited from the page (the page sends which one; anything that does not match is refused); the conflict dialog now shows what changed on disk before you overwrite it.
+- `links`: a mistyped flag is an error (exit 2) instead of a silent report-only run.
 - Design: `theme/kb_tokens.css` (type, spacing, state colours, 44px touch targets, focus ring), stronger card borders and page titles, today page aligned with its title. `tests/test_tokens.py` holds every text pair at 4.5:1 or better in both schemes.
 - Fixes: git worktrees stay off the site, raw html lines are not links, scrolling no longer clobbers a view's URL hash, a MkDocs venv whose interpreter is gone is rebuilt.

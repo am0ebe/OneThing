@@ -770,5 +770,111 @@ console.log("\n[jump 11-30 · tab badges]");
   ok(/lastPtr === "mouse" && !e\.ctrlKey\) return/.test(editJs), "kb_edit: plain mouse dblclick -> no editor (word select stays)");
 }
 
+// ── editor write races · twins · conflict dialog ──────────────────────────────
+// fetch is a hand-fed queue: each call waits until the test answers it. KB_EDIT_JS=<file> runs a mutant copy.
+console.log("[editor: save / capture races · twins · conflict dialog]");
+{
+  const src = process.env.KB_EDIT_JS ? fs.readFileSync(process.env.KB_EDIT_JS, "utf8") : editJs;
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
+  const boot = () => {
+    const w = makeDom(NOTES, "../", (x) => x.localStorage.setItem("kb_token", "t0k"));
+    const calls = [], toasts = [];
+    w.fetch = (url, opts) => new Promise((res, rej) => calls.push({
+      url: String(url), body: opts && opts.body ? JSON.parse(opts.body) : null,
+      ok: (status, j) => res({ status, json: () => Promise.resolve(j) }), fail: () => rej(new Error("net")) }));
+    w.eval(src);
+    w.KB.toast = (m) => toasts.push(String(m));
+    return { w, calls, toasts, E: w.KBEdit, of: (name) => calls.filter((c) => c.url.includes("api/" + name)) };
+  };
+
+  const P = boot().E;
+  const tw = ["## 👀", "- item a", "    - [ ] tests green", "- item b", "    - [ ] tests green", "    - [ ] tests green", "```", "    - [ ] tests green", "```"];
+  const W = (i) => JSON.stringify(P._which(tw, i));
+  ok(W(2) === '{"nth":0,"cnt":3,"up":"- item a"}' && W(4) === '{"nth":1,"cnt":3,"up":"- item b"}' && W(5) === '{"nth":2,"cnt":3,"up":"- item b"}',
+     `twins: n-th of cnt + parent line, the fenced look-alike is not counted (${W(2)} ${W(4)})`);
+  ok(P._which(tw, 1) === null, "one of a kind -> no hint sent");
+  const dd = P._diskDiff("a\nb\nc\nd", "a\nB1\nB2\nd");
+  ok(/from line 2: 2 line\(s\) new · 2 gone/.test(dd) && dd.includes("+ B1") && dd.includes("+ B2") && dd.includes("− b") && dd.includes("− c") && !dd.includes("+ a") && !dd.includes("− d"),
+     `conflict summary: where, and what the other writer added / removed (${JSON.stringify(dd)})`);
+  const long = P._diskDiff("x", ["x", "1", "2", "3", "4", "5", "y".repeat(90)].join("\n"));
+  ok(long.includes("+ … +3 more") && !long.includes("y".repeat(71)) && /6 line\(s\) new · 0 gone/.test(long), "conflict summary: at most 3 lines a side, long line cut");
+  ok(/same text/.test(P._diskDiff("a\nb", "a\nb")) && P._diskDiff("a", undefined) === "", "same text says so · no disk text = empty, no crash");
+
+  {
+    const { w, of, E } = boot();
+    E.open("home/x.md");
+    await settle();
+    of("src")[0].ok(200, { text: "a\n", mtime: "1" });
+    await settle();
+    const ed = w.document.getElementById("kb-editor"), ta = ed.querySelector("textarea"), stat = ed.querySelector(".kbe-stat");
+    ta.value = "a\nb\n"; ed.classList.add("dirty");
+    E._save(); E._save(); E._save();
+    await settle();
+    ok(of("save").length === 1 && of("save")[0].body.text === "a\nb\n" && of("save")[0].body.mtime === "1", `save pressed 3 times while one is out -> 1 request (${of("save").length})`);
+    ta.value = "a\nb\nc\n";
+    w.localStorage.setItem("kb_draft:home/x.md", JSON.stringify({ text: ta.value, ts: Date.now(), mtime: "1" }));
+    of("save")[0].ok(200, { mtime: "2", build: 7 });
+    await settle();
+    ok(ed.classList.contains("dirty") && /newer edits not saved/.test(stat.textContent) && w.localStorage.getItem("kb_draft:home/x.md") !== null,
+       `text typed during the save: still unsaved, draft kept, status says so (${stat.textContent})`);
+    ok(of("ping").length === 0, "… and no reload over the unsaved text");
+    E._save();
+    await settle();
+    ok(of("save").length === 2 && of("save")[1].body.text === "a\nb\nc\n" && of("save")[1].body.mtime === "2", "the next save sends the newer text on the new mtime");
+    let asked = "";
+    w.confirm = (m) => { asked = String(m); return false; };
+    of("save")[1].ok(409, { err: "changed on disk", mtime: "9", text: "a\nb\nZED\n" });
+    await settle();
+    ok(asked.includes("+ ZED") && /overwrite/.test(asked), `conflict dialog names the change on disk (${JSON.stringify(asked.slice(0, 120))})`);
+    ok(of("save").length === 2 && /conflict/.test(stat.textContent) && ta.value === "a\nb\nc\n", "Cancel -> no overwrite sent, my text stays");
+    w.confirm = () => true;
+    E._save();
+    await settle();
+    of("save")[2].ok(409, { err: "changed on disk", mtime: "9", text: "a\nb\nZED\n" });
+    await settle();
+    ok(of("save").length === 4 && of("save")[3].body.mtime === "9" && of("save")[3].body.text === "a\nb\nc\n", "OK -> one overwrite on the new mtime");
+    of("save")[3].fail();
+    await settle();
+    E._save();
+    await settle();
+    ok(of("save").length === 5, "a network error frees the save lock (the next save goes out)");
+  }
+
+  {
+    const { w, of, E, toasts } = boot();
+    E.capture();
+    const cta = w.document.querySelector("#kb-capture textarea");
+    cta.value = "an idea";
+    E._sendCapture(); E._sendCapture();
+    await settle();
+    ok(of("capture").length === 1 && of("capture")[0].body.text === "an idea", `capture sent twice fast -> 1 request (${of("capture").length})`);
+    of("capture")[0].ok(200, { ok: 1 });
+    await settle();
+    ok(cta.value === "" && toasts.some((t) => t.includes("✔")), "after the answer: box cleared + ✔ toast");
+    E.capture(); cta.value = "2nd idea"; E._sendCapture();
+    await settle();
+    ok(of("capture").length === 2, "lock freed -> the next capture goes out");
+    of("capture")[1].fail();
+    await settle();
+    E._sendCapture();
+    await settle();
+    ok(of("capture").length === 3 && cta.value === "2nd idea", "network error: text kept + lock freed (the retry goes out)");
+  }
+
+  {
+    const { of, E, toasts } = boot();
+    E._mutate({ want: "x", sec: "" }, (lines, blk) => lines.concat(blk), "moved");
+    await settle();
+    ok(of("src").length === 1, `mutate reads the md first (${toasts.join(" | ") || "no toast"})`);
+    of("src")[0].ok(200, { text: "- x\n- y\n", mtime: "1" });
+    await settle();
+    ok(of("save").length === 1, "… then saves the patched text");
+    of("save")[0].fail();
+    await settle();
+    ok(toasts.some((t) => /unreachable/.test(t)), `the inner save fails (network) -> toast (${toasts.join(" | ") || "silent"})`);
+  }
+}
+
 console.log(`\n${"=".repeat(40)}\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

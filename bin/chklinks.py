@@ -149,6 +149,10 @@ def main():
               "  chklinks.py --fix           # rewrite the deterministically resolvable ones\n"
               "  chklinks.py --json notes/projects   # machine report for one subtree")
         return 0
+    unknown = [a for a in args if a.startswith("-") and a not in ("-f", "--fix", "-j", "--json")]
+    if unknown or len([a for a in args if not a.startswith("-")]) > 1:      # a mistyped `--fxi` was a silent report-only scan
+        print(f"chklinks: unknown argument {' '.join(unknown) or '(2 roots)'} · flags: -f/--fix · -j/--json · -h/--help", file=sys.stderr)
+        return 2
     do_fix  = bool({"-f", "--fix"} & set(args))
     as_json = bool({"-j", "--json"} & set(args))
     rest = [a for a in args if not a.startswith("-")]

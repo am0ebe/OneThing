@@ -122,11 +122,31 @@ def nested(line: str) -> bool:
     return not line.startswith("- ")
 
 
-def find(lines: list, k: str) -> tuple:
+def parent(lines: list, i: int) -> str:
+    """the bullet line this one hangs under ("" = top level) · stops at a heading."""
+    ind = len(BULLET_RE.match(lines[i]).group(1).replace("\t", "    "))
+    for j in range(i - 1, -1, -1):
+        if re.match(r"#{1,6}\s", lines[j]):
+            break
+        m = BULLET_RE.match(lines[j])
+        if m and len(m.group(1).replace("\t", "    ")) < ind:
+            return lines[j]
+    return ""
+
+
+def find(lines: list, k: str, which: dict | None = None) -> tuple:
+    """which = the page's tie-break for twins (`- [ ] tests green` under 2 items): {nth, cnt, up} from the
+    md it just read · same count of twins now + the n-th still hangs under the same parent line -> that one.
+    Anything else (no hint, count changed, parent changed) -> Miss: never guess between look-alikes."""
     hit = [x for x in bullets(lines) if key(lines[x[0]]) == k]
     if not hit:
         raise Miss("this item changed in the file since the page was built")
     if len(hit) > 1:
+        w = which or {}
+        nth, cnt = w.get("nth"), w.get("cnt")
+        if (isinstance(nth, int) and isinstance(cnt, int) and not isinstance(nth, bool) and cnt == len(hit) and 0 <= nth < cnt
+                and isinstance(w.get("up"), str) and parent(lines, hit[nth][0]) == w["up"]):
+            return hit[nth]
         raise Miss("2 items with the very same text: open the todo to tell them apart")
     return hit[0]
 
@@ -321,7 +341,7 @@ class Journal:
 
 def apply(lines: list, op: str, k: str, d: dict, today: str) -> tuple:
     """1 op on the current lines -> (lines, rec, new key | None) · ValueError = bad ask (400) · Miss = 409."""
-    i, _, _ = find(lines, k)
+    i, _, _ = find(lines, k, d.get("which") if isinstance(d.get("which"), dict) else None)
     if op == "edit":
         out, rec = edit(lines, i, d.get("text", ""))
     elif op == "note":

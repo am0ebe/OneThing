@@ -255,8 +255,65 @@ def stable_records(html: str, toc=None) -> str:
     return out
 
 
+# ── links to files the site does not carry ────────────────────────────────────
+# The site publishes md + images only, so a link to a script, a .tsv, a .ods, a pdf or a folder that
+# EXISTS in the notes tree was a 404. That is not rot (the link is right on the machine), so it is
+# rendered as a marked label instead of a link; the title says where the file lives. A target that
+# exists nowhere stays a link: real rot, and the checker keeps reporting it. An absolute path into
+# the tree that IS on the site is rewritten to the page.
+_A = re.compile(r'<a\s([^>]*?)href="([^"]*)"([^>]*)>(.*?)</a>', re.S)
+_SCHEME = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|#)")
+_DESTS: tuple = (None, frozenset())
+
+
+def off_links(html: str, page_dest: str, dests, root_dir: str) -> str:
+    """page_dest = this page's site path (`projects/x/notes.html`) · dests = every site path · root_dir = the notes tree."""
+    import html as _h
+    from urllib.parse import unquote
+    if not root_dir or "<a " not in html:
+        return html
+    root_dir = root_dir.rstrip("/") + "/"
+    here = os.path.dirname(page_dest)
+
+    def fix(m):
+        pre, href, post, inner = m.groups()
+        raw = _h.unescape(href)
+        inroot = raw.startswith(root_dir)
+        if not raw or (_SCHEME.match(raw) and not inroot) or (raw.startswith("/") and not inroot):
+            return m.group(0)
+        path, sep, frag = raw.partition("#")
+        path = unquote(path.split("?", 1)[0])
+        rel = path[len(root_dir):] if inroot else os.path.normpath(os.path.join(here, path))
+        rel = rel.replace("\\", "/")
+        if not rel or rel == "." or rel == ".." or rel.startswith("../"):
+            return m.group(0)
+        isdir = path.endswith("/")
+        rel = rel.rstrip("/")
+        cands = [rel, rel + "/index.html"] + ([html_url(rel)] if rel.lower().endswith(".md") else [])
+        hit = next((c for c in cands if c in dests), None)
+        if hit:
+            if not inroot:
+                return m.group(0)                     # a normal on-site link
+            url = os.path.relpath(hit, here or ".").replace("\\", "/") + (sep + frag if frag else "")
+            return f'<a {pre}href="{_h.escape(url, quote=True)}"{post}>{inner}</a>'
+        if not os.path.lexists(os.path.join(root_dir, rel)):
+            return m.group(0)                         # exists nowhere: real rot, stays a link
+        tip = f"not on the site (md + images only) · in the notes folder: {rel}{'/' if isdir else ''}"
+        return f'<span class="kb-off" title="{_h.escape(tip, quote=True)}">{inner}</span>'
+
+    return _A.sub(fix, html)
+
+
+def _dests(files) -> frozenset:
+    global _DESTS
+    if _DESTS[0] is not files:
+        _DESTS = (files, frozenset(f.dest_uri for f in files))
+    return _DESTS[1]
+
+
 def on_page_content(html, page, config, files):
-    return stable_records(html, getattr(page, "toc", None))
+    html = stable_records(html, getattr(page, "toc", None))
+    return off_links(html, page.file.dest_uri, _dests(files), root_abs())
 
 
 MERMAID_JS = "assets/vendor/mermaid-11.17.2.min.js"     # pinned npm tarball · a bump = a new file name here + in site/assets/vendor
