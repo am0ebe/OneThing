@@ -54,7 +54,7 @@ def main():
             for bg in ("--kb-bg", "--kb-surface", "--kb-surface-2"):
                 if fg in t and bg in t:
                     r = ratio(t[fg], t[bg])
-                    floor = 4.5 if not (fg == "--kb-accent" and bg == "--kb-surface-2") else 4.0   # accent on the inset sheet: chips and large marks
+                    floor = 4.5
                     check(r >= floor, f"{fg[5:]} on {bg[5:]} = {r:.1f}:1 (>= {floor})")
         if "--kb-accent-ink" in t:
             r = ratio(t["--kb-accent-ink"], t["--kb-accent"])

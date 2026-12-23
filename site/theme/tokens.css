@@ -60,7 +60,7 @@
   --kb-ink:           #18241f;
   --kb-ink-muted:     #5b6b62;
   --kb-border-color:  #b4c0b5;   /* 1.9:1 on the surface (was 1.27: cards floated by fill alone) */
-  --kb-accent:        #2f7d4f;   /* lime is too hot on white → deeper green */
+  --kb-accent:        #2d784c;   /* lime is too hot on white → deeper green · 4.75:1 on the inset sheet */
   --kb-accent-ink:    #ffffff;
   --kb-link:          #1f7a5c;   /* deep teal-green */
   --kb-link-hover:    #0f5a40;
