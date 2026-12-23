@@ -1,0 +1,73 @@
+/* kb_tokens.css — scales + semantic colours the kb css files use instead of literals.
+   Loaded right after tokens.css (the palette stays there). rem = 20px (Material html 125%).
+
+   The contract a re-skin has to keep:
+     7 roles        bg · panel · sheet · ink · dim · line · accent  =  --kb-bg · --kb-surface · --kb-surface-2 ·
+                    --kb-ink · --kb-ink-muted · --kb-border-color · --kb-accent
+     the floor      every text pair >= 4.5:1 in both schemes (tests/test_tokens.py) · 44px targets on touch ·
+                    2px accent focus ring · reduced motion honoured · serif for reading prose, sans for chrome */
+:root {
+  /* type scale: 7 steps (new rules use these; old literals migrate when touched) */
+  --kb-fs-2xs: .66rem;   /* 13.2px  tiny meta · chips · axis labels (smallest legible) */
+  --kb-fs-xs:  .72rem;   /* 14.4px  meta · hints */
+  --kb-fs-sm:  .8rem;    /* 16px    body UI · pills · cards */
+  --kb-fs-md:  .9rem;    /* 18px    lists */
+  --kb-fs-lg:  1.1rem;   /* 22px    card / section heads */
+  --kb-fs-xl:  1.55rem;  /* 31px    "the one" · big numbers */
+  --kb-fs-2xl: 2.1rem;   /* 42px    page title */
+  --kb-lh-tight: 1.25; --kb-lh: 1.5; --kb-lh-read: 1.65;
+
+  /* spacing: 6 steps */
+  --kb-s1: .25rem; --kb-s2: .4rem; --kb-s3: .6rem;
+  --kb-s4: .9rem;  --kb-s5: 1.4rem; --kb-s6: 2.2rem;
+
+  /* radius: control (button · chip · tab) = pill · container (card · tile) = --kb-radius-sm ·
+     sheet (pre · table · modal) = --kb-radius · small marks (kbd · bars) = xs */
+  --kb-radius-xs: 4px;
+
+  /* touch + motion + focus */
+  --kb-tap: 44px;
+  --kb-dur: .15s;
+  --kb-focus: 2px solid var(--kb-accent);
+
+  /* reading skin (book notes): serif prose, calm measure */
+  --kb-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "Noto Serif", "DejaVu Serif", Georgia, serif;
+  --kb-read-measure: 38em;
+
+  /* breakpoints can't be var() in @media — use ONLY: phone 30em · tablet 45em · desktop 76.25em (= Material) */
+}
+@media (prefers-reduced-motion: reduce) { :root { --kb-dur: 0s; } }
+
+[data-md-color-scheme="slate"] {
+  --kb-scrim:     rgba(0,0,0,.55);
+  --kb-sel-tint:  color-mix(in srgb, var(--kb-accent) 16%, transparent);   /* selected row = the accent, not the old indigo */
+  --kb-warn:      #e0a100;
+  --kb-err:       #e57373;                  /* 5.9:1 on bg */
+  --kb-crit:      #ef6a6b;
+  --kb-elev-1:    0 2px 8px rgba(0,0,0,.35);
+  --kb-elev-pop:  0 12px 48px rgba(0,0,0,.5);
+}
+[data-md-color-scheme="default"] {
+  --kb-scrim:     rgba(15,30,22,.4);
+  --kb-sel-tint:  color-mix(in srgb, var(--kb-accent) 14%, transparent);
+  --kb-warn:      #8a5a00;                  /* 5.9:1 on white */
+  --kb-err:       #c62828;                  /* 5.2:1 on bg (the dark value was 2.7:1 here) */
+  --kb-crit:      #c62828;
+  --kb-elev-1:    0 1px 4px rgba(15,30,22,.14);
+  --kb-elev-pop:  0 12px 40px rgba(15,30,22,.22);
+}
+
+/* a11y floor */
+@media (pointer: coarse) {
+  .kb-sw-t button, .kb-sw-t a, .kbm-chip, .kb-more-btn button, .kb-today-rest li { min-height: var(--kb-tap); }
+  .kb-sw-t button, .kb-sw-t a, .kbm-chip, .kb-more-btn button { display: inline-flex; align-items: center; }
+}
+:where(a, button, input, summary, [tabindex]):focus-visible { outline: var(--kb-focus); outline-offset: 2px; }
+
+/* reading skin: book notes only (the hook adds .bk-hero / .bk-tags, the public build .bk-thumb, notes carry .bk-by / .bk-toc) */
+.md-typeset:has(.bk-hero, .bk-toc, .bk-thumb, .bk-by) { font-family: var(--kb-serif); line-height: var(--kb-lh-read); }
+.md-typeset:has(.bk-hero, .bk-toc, .bk-thumb, .bk-by) :is(p, li, blockquote, dd) { max-width: var(--kb-read-measure); }
+.md-typeset:has(.bk-hero, .bk-toc, .bk-thumb, .bk-by) :is(h1, h2, h3, h4) { font-family: var(--kb-serif); font-weight: 600; letter-spacing: 0; }
+.md-typeset:has(.bk-hero, .bk-toc, .bk-thumb, .bk-by) blockquote { border-left: 3px solid var(--kb-accent); color: var(--kb-ink); font-style: italic; }
+.md-typeset:has(.bk-hero, .bk-toc, .bk-thumb, .bk-by) :is(.bk-tag, .bk-tags, .bk-toc h4, code, pre, table, .bk-ai, kbd, .bk-by) { font-family: var(--kb-font); }
+.md-typeset:has(.bk-hero, .bk-toc, .bk-thumb, .bk-by) :is(.bk-by, .bk-toc, .bk-tags, table) { max-width: none; }

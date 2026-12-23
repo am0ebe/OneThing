@@ -52,7 +52,11 @@ def req(base, path, data=None, token=None, method=None, headers=None):
             body = resp.read()
             return resp.status, (json.loads(body) if path.startswith("/api/") else body)
     except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read() or b"{}")
+        body = e.read()
+        try:
+            return e.code, json.loads(body or b"{}")
+        except ValueError:                                  # a static 404 is html, not json
+            return e.code, body
 
 
 def main():
@@ -89,7 +93,55 @@ def main():
         check("token" not in j and j["edit"] is True, f"ping: proxied ({hdr}) -> no token")
     for host in ("evil.example", "evil.example:8020", "notes.lan.evil.example"):
         st, j = req(base, "/api/ping", headers={"Host": host})
-        check("token" not in j and j.get("edit") is True, f"ping: Host {host} (DNS rebinding) -> no token, still a ping")
+        check(st == 421 and "token" not in j, f"ping: Host {host} (DNS rebinding) -> 421, no token")
+        st, j = req(base, "/api/grep?q=the", headers={"Host": host})
+        check(st == 421 and "hits" not in j, f"grep: Host {host} -> 421, no hits (the notes were readable)")
+    try:                                                    # the pages too, not only the api
+        urllib.request.urlopen(urllib.request.Request(base + "/index.html", headers={"Host": "evil.example"}), timeout=5)
+        check(False, "static page: foreign Host -> 421")
+    except urllib.error.HTTPError as e:
+        check(e.code == 421, "static page: foreign Host -> 421")
+    hl = kbserve.host_local
+    check(all(hl(h) for h in ("", "box", "box:8020", "localhost:8020", "127.0.0.1:8020",
+                              "box.local:8020", "nas.lan", "notes.lan", "wiki.example:8020", "box.")),
+          "host guard ok: none · one label · ip literal · local suffixes · configured names")
+    check(not any(hl(h) for h in ("evil.example", "evil.example:8020", "notes.lan.evil.example", "local.evil.com",
+                                  "localhost.evil.example")), "host guard refuses every other public dotted name")
+    os.environ["ONETHING_HOSTS"] = "kb.example.org"
+    check(hl("kb.example.org:8020") and not hl("evil.example"), "host guard: $ONETHING_HOSTS adds a name")
+    del os.environ["ONETHING_HOSTS"]
+
+    print("\n[malformed requests get an answer, never a dropped connection]")
+    import http.client
+
+    def raw(method, path, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            c.putrequest(method, path)
+            for k, v in (headers or {}).items():
+                c.putheader(k, v)
+            c.endheaders()
+            r = c.getresponse()
+            return r.status, r.read()
+        except Exception as e:                              # noqa: BLE001
+            return 0, str(e).encode()
+        finally:
+            c.close()
+    tokh = {"X-KB-Token": "s3cret", "Content-Type": "application/json"}
+    for cl in ("abc", "-1"):
+        st, _ = raw("POST", "/api/save", headers={**tokh, "Content-Length": cl})
+        check(st == 400, f"Content-Length: {cl} -> 400 (got {st})")
+    for bad in ({"p": 5, "text": "x", "mtime": "0"}, {"p": ["a"], "text": "x", "mtime": "0"}):
+        st, j = req(base, "/api/save", data=bad, token="s3cret")
+        check(st == 404, f"save p={bad['p']!r} -> 404 (got {st})")
+    st, _ = raw("GET", "/api/src?p=a.md", headers={"X-KB-Token": "s\u00e9cret".encode().decode("latin-1")})
+    check(st == 401, f"non-ascii token -> 401 (got {st})")
+    st, j = req(base, "/api/ping")
+    check(st == 200 and j.get("ok") == 1, "server still answers after the bad requests")
+    (site / "404.html").write_text("<h1>built 404</h1>")
+    st, body = raw("GET", "/nope/x.html")
+    check(st == 404 and b"built 404" in body, "missing page -> the built 404.html with status 404")
+    (site / "404.html").unlink()
     for host in ("notes.lan", "wiki.example:8020", "localhost:8020"):
         st, j = req(base, "/api/ping", headers={"Host": host})
         check(j.get("token") == "s3cret", f"ping: Host {host} (configured name) -> token")

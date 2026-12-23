@@ -274,7 +274,10 @@ class CalDAVStore:
             try:
                 e = cal.event_by_uid(uid)
             except Exception as x:                               # noqa: BLE001
-                if type(x).__name__ in ("NotFoundError", "NotFound", "ResponseError") or "404" in str(x) or "not found" in str(x).lower():
+                # "gone" = the not-found class or a real status 404 only. Never the message text, never a generic
+                # ResponseError: a 401/403/500 read as "deleted on the phone" would propose deleting the todo line.
+                status = getattr(getattr(x, "response", None), "status_code", None) or getattr(x, "status", None)
+                if type(x).__name__ in ("NotFoundError", "NotFound") or (isinstance(status, int) and status == 404):
                     continue
                 raise
             for comp in e.icalendar_instance.walk("VEVENT"):

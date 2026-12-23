@@ -91,6 +91,7 @@ plugins: []
 # file://-safe search/quick-nav layer in assets/. kb_index.js + kb_conf.js are generated each build.
 extra_css:
   - theme/tokens.css     # THE design knob: colours/radius/spacing (day+night). edit/replace to re-skin
+  - theme/kb_tokens.css  # scales + semantic colours + accessibility floor
   - theme/theme.css      # applies the tokens to Material's elements
   - assets/kb.css        # search-palette + quick-nav styling (reads the same tokens)
   - assets/kb_views.css  # view switch, cards, "+N more", viz grid

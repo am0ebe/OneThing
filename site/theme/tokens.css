@@ -29,7 +29,7 @@
   --kb-surface-2:     #1d2f28;
   --kb-ink:           #e7efe6;
   --kb-ink-muted:     #8ea69a;
-  --kb-border-color:  #2a3d35;
+  --kb-border-color:  #3f5a50;   /* 2.3:1 on the surface: a card edge you can see */
   --kb-accent:        #b9e873;
   --kb-accent-ink:    #0e1a16;
   --kb-link:          #9fe0b8;   /* mint: reads as "clickable", distinct from the lime active-nav accent */
@@ -59,7 +59,7 @@
   --kb-surface-2:     #eef2ea;
   --kb-ink:           #18241f;
   --kb-ink-muted:     #5b6b62;
-  --kb-border-color:  #e0e6dd;
+  --kb-border-color:  #b4c0b5;   /* 1.9:1 on the surface (was 1.27: cards floated by fill alone) */
   --kb-accent:        #2f7d4f;   /* lime is too hot on white → deeper green */
   --kb-accent-ink:    #ffffff;
   --kb-link:          #1f7a5c;   /* deep teal-green */

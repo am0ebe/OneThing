@@ -149,7 +149,7 @@ def walk_md(root: Path):
 def safe_md(root: Path, rel: str, must_exist: bool = True) -> Path | None:
     """rel -> abs path iff it's an editable md inside root, else None.
     Checks every component for symlinks (never resolve through one)."""
-    if not rel or "\x00" in rel or rel.startswith(("/", "\\")):
+    if not isinstance(rel, str) or not rel or "\x00" in rel or rel.startswith(("/", "\\")):
         return None
     parts = Path(rel).parts
     if not parts or not rel.endswith(".md"):
@@ -373,6 +373,28 @@ def host_ok(host: str) -> bool:
     return h in host_names() or (bool(h) and is_own_addr(h))
 
 
+LOCAL_TLDS = (".local", ".lan", ".home.arpa", ".internal", ".localhost")
+
+
+def host_local(host: str) -> bool:
+    """The Host guard for EVERY request (pages and api, not only the token): a web page that re-points
+    its DNS at this machine (DNS rebinding) could otherwise read the notes through your own browser.
+    Rebinding needs a public DNS name, so only those are refused: a dotted name that is not ours.
+    Allowed: no Host (curl, scripts), an IP literal (same origin as that address, no DNS involved),
+    a one-label name, a local-only suffix, the configured names, and $ONETHING_HOSTS (comma list)."""
+    h = (host or "").strip().lower()
+    if not h:
+        return True
+    h = h[1:h.index("]")] if h.startswith("[") and "]" in h else h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+    h = h.rstrip(".")
+    if ":" in h or re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", h):
+        return True
+    if "." not in h or h.endswith(LOCAL_TLDS) or h in host_names():
+        return True
+    extra = [x.strip().lower() for x in os.environ.get("ONETHING_HOSTS", "").split(",") if x.strip()]
+    return h in extra or any(h.endswith("." + n.lstrip(".")) for n in extra if n.startswith(".")) or h == socket.getfqdn().lower()
+
+
 # ── http ────────────────────────────────────────────────────────────────────
 class App:
     def __init__(self, site: Path, root: Path, token_file: Path, rebuild_cmd: list[str] | None,
@@ -417,7 +439,7 @@ def make_handler(app: App):
         def _authed(self) -> bool:
             tok = app.token()
             got = self.headers.get("X-KB-Token", "")
-            return bool(tok) and hmac.compare_digest(tok, got)
+            return bool(tok) and hmac.compare_digest(tok.encode(), got.encode("utf-8", "surrogateescape"))   # str compare raises on non-ascii
 
         def _same_box(self) -> bool:
             """Client = this machine (it can read the token file anyway). Proxied (any reverse
@@ -427,16 +449,56 @@ def make_handler(app: App):
             return is_own_addr(self.client_address[0])
 
         def _body(self):
-            n = int(self.headers.get("Content-Length") or 0)
-            if n > MAX_BODY:
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return None
+            if n > MAX_BODY or n < 0:                  # < 0: rfile.read(-1) blocks until the client hangs up
                 return None
             try:
                 return json.loads(self.rfile.read(n) or b"{}")
             except ValueError:
                 return None
 
-        # ── routes
+        # ── guard: every request passes here first (Host check · a crash becomes a 400, never a dropped connection)
+        def _guarded(self, fn):
+            if not host_local(self.headers.get("Host", "")):
+                log(f"refused Host {self.headers.get('Host', '')[:60]!r} from {self.client_address[0]}")
+                return self._json(421, {"err": "unknown Host for this server (DNS rebinding guard) · allow it: ONETHING_HOSTS=name"})
+            try:
+                return fn()
+            except (BrokenPipeError, ConnectionResetError):
+                raise
+            except Exception as e:                      # noqa: BLE001 — a malformed request still gets an answer
+                log(f"bad request {self.command} {self.path[:80]!r}: {type(e).__name__}: {e}")
+                try:
+                    return self._json(400, {"err": f"bad request ({type(e).__name__})"})
+                except Exception:                       # noqa: BLE001 — headers already sent
+                    return None
+
         def do_GET(self):
+            return self._guarded(self._get)
+
+        def do_HEAD(self):
+            return self._guarded(super().do_HEAD)
+
+        def do_POST(self):
+            return self._guarded(self._post)
+
+        def send_error(self, code, message=None, explain=None):
+            page = app.site / "404.html"                # the built not-found page instead of the bare default
+            if code == 404 and self.command == "GET" and not self.path.startswith("/api/") and page.is_file():
+                body = page.read_bytes()
+                self.send_response(404)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            return super().send_error(code, message, explain)
+
+        # ── routes
+        def _get(self):
             u = urlsplit(self.path)
             if not u.path.startswith("/api/"):
                 return super().do_GET()
@@ -529,7 +591,7 @@ def make_handler(app: App):
                     pass
             return self._json(200, j)
 
-        def do_POST(self):
+        def _post(self):
             u = urlsplit(self.path)
             if u.path == "/api/item":
                 if not self._authed():
@@ -554,11 +616,11 @@ def make_handler(app: App):
                 p = safe_md(app.root, d.get("p", ""))
                 if not p:
                     return self._json(404, {"err": "not an editable md"})
-                if str(d.get("mtime", "")) != mtime_ns(p):      # changed under us
-                    return self._json(409, {"err": "changed on disk", "mtime": mtime_ns(p),
-                                            "text": p.read_text(encoding="utf-8", errors="replace")})
                 text = d["text"] if d["text"].endswith("\n") or not d["text"] else d["text"] + "\n"
-                with app.wlock:
+                with app.wlock:                        # check + write under one lock: an item patch between the two was overwritten
+                    if str(d.get("mtime", "")) != mtime_ns(p):      # changed under us
+                        return self._json(409, {"err": "changed on disk", "mtime": mtime_ns(p),
+                                                "text": p.read_text(encoding="utf-8", errors="replace")})
                     write_atomic(p, text)              # (POSIX: a text file ends with \n)
                 log(f"save {d['p']} ({len(d['text'])}B) from {self.client_address[0]}")
                 b = app.builder
@@ -577,7 +639,7 @@ def make_handler(app: App):
             if not p:
                 return self._json(500, {"err": "inbox path"})
             lines = txt.splitlines()
-            entry = "- " + lines[0] + "".join("\n    " + l for l in lines[1:]) + "\n"
+            entry = "- " + lines[0] + "".join("\n    " + l if l.strip() else "\n    ·" for l in lines[1:]) + "\n"   # a spaces-only line would split the item
             with app.wlock:                            # 2 captures at once = read-modify-write race
                 old = p.read_text(encoding="utf-8") if p.exists() else ""
                 write_atomic(p, old + ("" if not old or old.endswith("\n") else "\n") + entry)

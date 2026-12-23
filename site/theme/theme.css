@@ -85,6 +85,9 @@ body { overflow-x: clip; }
 }
 .md-typeset table:not([class]) th { background: var(--kb-surface-2); }
 
+/* page title: Material paints h1 in the muted ink at weight 300, the weakest text on the page */
+.md-typeset h1 { color: var(--kb-ink); font-weight: 650; letter-spacing: -.02em; }
+
 /* links: mint ink + soft underline (always visible = "clickable"), hover = tinted pill.
    [data-md-color-scheme] in the selector: Material's indigo palette sets its own link
    colour with higher specificity, so beat it here, not with !important. Tiles/chips/rows opt out. */

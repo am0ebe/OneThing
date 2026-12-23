@@ -11,4 +11,9 @@ First release. The project started as `kbkit` and is now called `onething`; the 
 - Terminal browser as a pinned git submodule (`tui/browsefiles`).
 - Installable with `uv tool install` or `pipx`: the wheel carries the whole kit; `ONETHING_E2E=1 onething test` checks install, init, build and serve in a throwaway home.
 - Docs: guide, ARCHITECTURE, md-spec, starter templates and an invented demo tree.
+- Security: the edit server checks the `Host` header on every request, pages and api alike. Before, only the token hand-out was guarded, so a web page using DNS rebinding could read the notes through your own browser. Names beyond localhost, IP addresses, one-label names and local suffixes go in `serve_names` or `ONETHING_HOSTS`.
+- Server hardening: malformed requests (bad `Content-Length`, a non-string path, a non-ascii token) get a 400/401/404 instead of a dropped connection; a save checks and writes under one lock; missing pages show the built 404 page.
+- `cal`: an event counts as deleted only on a real not-found answer. A login or server error is no longer read as "deleted on the phone".
+- Editor: a double submit writes a capture once; text typed while a save is in flight stays marked unsaved.
+- Design: `theme/kb_tokens.css` (type, spacing, state colours, 44px touch targets, focus ring), stronger card borders and page titles, today page aligned with its title. `tests/test_tokens.py` holds every text pair at 4.5:1 or better in both schemes.
 - Fixes: git worktrees stay off the site, raw html lines are not links, scrolling no longer clobbers a view's URL hash, a MkDocs venv whose interpreter is gone is rebuilt.

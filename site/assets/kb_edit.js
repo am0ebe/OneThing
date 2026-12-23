@@ -249,9 +249,13 @@
   function save(overwrite) {
     if (!cur) return;
     if (ta.value === cur.orig) { status("no changes"); return; }
+    if (saving) return;                            // a second ctrl+s while the first is out = two writes racing one mtime
+    saving = true;
     status("saving…");
-    var body = { p: cur.p, text: ta.value, mtime: cur.mtime };
+    var sent = ta.value, body = { p: cur.p, text: sent, mtime: cur.mtime };   // what was sent, not the textarea at reply time
     api("save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (j) {
+      saving = false;
+      if (!cur) return;                            // editor closed meanwhile
       if (j.__status === 409) {
         // changed on disk (another editor or device) since we loaded it
         if (overwrite !== true && window.confirm("⚠ file changed on disk since you opened it.\nOK = overwrite with mine · Cancel = keep editing (mine stays as draft)")) {
@@ -260,13 +264,18 @@
         status("conflict — not saved", "err"); return;
       }
       if (j.__status !== 200) { status("save failed: " + (j.err || j.__status), "err"); return; }
+      cur.orig = sent; cur.mtime = j.mtime;
+      if (ta.value !== sent) {                     // typed on while the save was out: still dirty, draft kept, no reload over it
+        status("saved ✔ · newer edits not saved yet (ctrl+s)", "ok");
+        return;
+      }
       dset("kb_draft:" + cur.p, null);
-      cur.orig = ta.value; cur.mtime = j.mtime;
       ed.classList.remove("dirty");
       status("saved ✔ · rebuilding…", "ok");
       waitRebuild(j.build);
-    }).catch(function () { status("server unreachable — kept as draft", "err"); });
+    }).catch(function () { saving = false; status("server unreachable — kept as draft", "err"); });
   }
+  var saving = false;
   function waitRebuild(from, say) {                // poll until the tree has the new version, then reload
     var t0 = Date.now();
     say = say || status;
@@ -331,14 +340,18 @@
   function closeCapture() { cap.classList.remove("open"); modal(false); cta.blur(); }
   function sendCapture() {
     var t = cta.value.trim(); if (!t) { closeCapture(); return; }
+    if (capBusy) return;                           // ctrl+Enter twice or a double tap wrote the bullet twice
+    capBusy = true;
     var to = capTo() + ".md";
     api("capture", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, to: to }) }).then(function (j) {
+      capBusy = false;
       if (j.__status === 401) { askToken(sendCapture); return; }
       if (j.__status !== 200) { KB.toast("capture failed: " + (j.err || j.__status)); return; }
       dset("kb_draft:capture", null); cta.value = "";
       closeCapture(); KB.toast("✔ -> " + to);
-    }).catch(function () { KB.toast("server unreachable — text kept"); });
+    }).catch(function () { capBusy = false; KB.toast("server unreachable — text kept"); });
   }
+  var capBusy = false;
 
   /* ── bullets: find a rendered <li> in the raw md, cut its block, paste it elsewhere ─
      match = plain text (md markup stripped both sides), scoped to the li's section;
@@ -441,7 +454,7 @@
         while (blk.length && !blk[blk.length - 1].trim()) blk.pop();
         var out = fn(lines, blk);
         if (typeof out === "string") { KB.toast(out); return; }
-        api("save", { method: "POST", headers: { "Content-Type": "application/json" },
+        return api("save", { method: "POST", headers: { "Content-Type": "application/json" },   // returned: a failed save reaches the catch below
                       body: JSON.stringify({ p: p, text: out.join("\n"), mtime: j.mtime }) }).then(function (s) {
           if (s.__status === 409 && retry) { attempt(false); return; }
           if (s.__status !== 200) { KB.toast("not saved: " + (s.err || s.__status)); return; }

@@ -141,14 +141,16 @@
 @media (min-width: 1200px) { body:has(.kb-grid, .kb-cards, .kb-cardtabs) .md-grid { max-width: 96vw; } }
 
 /* 🎯 today (today.py): calm on purpose · one big line, a short quiet list, lots of air */
-.kb-today { max-width: 38rem; margin: 1.2rem auto 2rem; }
+.kb-today { max-width: 38rem; margin: 1.2rem 0 2rem; }   /* lines up with the page title (centred, it floated ~90px off it) */
 .kb-today-k { margin: 0 0 .35rem; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--kb-ink-muted, #999); }
-.kb-today-one { margin: 0; font-size: 1.55rem; line-height: 1.3; font-weight: 600; }
+.kb-today-one { margin: 0; font-size: var(--kb-fs-xl, 1.55rem); line-height: 1.3; font-weight: 600;
+                border-left: 3px solid var(--kb-accent, #8af); padding-left: var(--kb-s4, .9rem); }   /* the one thing gets the one accent mark */
 .kb-today-one .t { color: var(--kb-ink, inherit); text-decoration: none; }
 .kb-today-one a.t:hover { color: var(--kb-link-hover, var(--kb-accent, #8af)); }
 .kb-today-m { margin: .45rem 0 1.6rem; font-size: .85rem; color: var(--kb-ink-muted, #999); }
-.kb-today-rest { margin: 0 0 2rem; padding-left: 1.6rem; font-size: .9rem; line-height: 1.45; opacity: .85; }
-.kb-today-rest li { margin: .2rem 0; }
+.kb-today-rest { margin: 0 0 2rem; padding-left: 1.6rem; font-size: .9rem; line-height: 1.45; }   /* no opacity: the meta text fell to 3.8:1 */
+.kb-today-rest li { margin: .2rem 0; padding: var(--kb-s1, .25rem) 0; }
+@media (max-width: 30em) { .kb-today-rest small { display: block; margin-left: 0; white-space: normal; } }
 .kb-today-rest .t { color: var(--kb-ink, inherit); text-decoration: none; }
 .kb-today-rest small { margin-left: .35rem; color: var(--kb-ink-muted, #999); white-space: nowrap; }
 .kb-today-foot, .kb-today-none { font-size: .85rem; color: var(--kb-ink-muted, #999); font-style: italic; }
