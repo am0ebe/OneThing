@@ -277,7 +277,7 @@ def cmd_test(args):
         return 1
     node = _node_ok() if any(p.suffix == ".mjs" for p in files) else False
     env = {k: v for k, v in os.environ.items()       # old KBKIT_* too: kitconf maps them
-           if not k.startswith(("ONETHING_", "KBKIT_")) or k in ("ONETHING_E2E", "ONETHING_TEST_VENV")}
+           if not k.startswith(("ONETHING_", "KBKIT_")) or k in ("ONETHING_E2E", "ONETHING_TEST_VENV", "ONETHING_BROWSER_PY")}
     venv = os.environ.get("ONETHING_TEST_VENV") or os.environ.get("ONETHING_VENV") or ""
     if venv and (Path(venv).expanduser() / "bin" / "mkdocs").exists():       # a MkDocs venv you already have: the tests
         env["ONETHING_TEST_VENV"] = str(Path(venv).expanduser())             # that build a real site use it (never download one)

@@ -153,7 +153,7 @@ def step_tests():
     lines = out.splitlines()
     n_ok = sum(l.startswith("✔️ test_") for l in lines)
     failed = [l for l in lines if l.startswith("❌ test_")]
-    skipped = [l for l in lines if l.startswith("⚠️ test_") and "test_install" not in l]
+    skipped = [l for l in lines if l.startswith("⚠️ test_") and "test_install" not in l and "test_browser" not in l]   # both opt-in
     if rc != 0 or failed:
         for l in failed:
             say(f"    {l}")
