@@ -482,8 +482,49 @@ def test_venv():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_clone():
+    """Images reach the stage without their bytes being written again: hardlink, then reflink, then copy."""
+    print("\n[image clone: hardlink -> reflink -> copy]")
+    tmp = Path(tempfile.mkdtemp(prefix="onething_clone_"))
+    real_link = os.link
+    try:
+        src, dst = tmp / "a.jpg", tmp / "b.jpg"
+        src.write_bytes(b"\xff\xd8 v1")
+        check(mksite.clone(src, dst) == "link" and dst.stat().st_ino == src.stat().st_ino, "same filesystem -> hardlink (first choice)")
+
+        def exdev(*a, **k):
+            raise OSError(18, "Invalid cross-device link")           # root and work on different subvolumes / filesystems
+        os.link = exdev
+        c = tmp / "c.jpg"
+        how = mksite.clone(src, c)
+        check(how in ("reflink", "copy") and c.read_bytes() == src.read_bytes() and c.stat().st_mtime_ns == src.stat().st_mtime_ns
+              and c.stat().st_ino != src.stat().st_ino, f"hardlink refused -> {how}: same bytes, same mtime, its own inode")
+        c.write_bytes(b"changed")
+        check(src.read_bytes() == b"\xff\xd8 v1", f"... and writing the staged file never reaches the source ({how} = copy-on-write or a copy)")
+        real_link(src, tmp / "old.jpg")                              # dst already is a hardlink of a source file
+        (tmp / "new.jpg").write_bytes(b"\xff\xd8 v2")
+        mksite.clone(tmp / "new.jpg", tmp / "old.jpg")
+        check(src.read_bytes() == b"\xff\xd8 v1" and (tmp / "old.jpg").read_bytes() == b"\xff\xd8 v2",
+              "🔒 dst already linked to a source file: unlinked first, the source is never truncated")
+        import fcntl
+
+        def no_reflink(*a, **k):
+            raise OSError(95, "Operation not supported")
+        keep, fcntl.ioctl = fcntl.ioctl, no_reflink
+        try:
+            d = tmp / "d.jpg"
+            check(mksite.clone(src, d) == "copy" and d.read_bytes() == src.read_bytes(),
+                  "no hardlink, no reflink (other filesystem) -> plain copy, full bytes (the empty file of the failed try is overwritten)")
+        finally:
+            fcntl.ioctl = keep
+    finally:
+        os.link = real_link
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     try:
+        test_clone()
         make_fixture()
         test_pure()
         test_venv()

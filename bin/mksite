@@ -177,7 +177,8 @@ def _raw_ok(reldir: Path) -> bool:
     return any(_glob_re(p).match(s) for p in getattr(TAGS, "HTML_PUBLISH", []))
 
 def clone(src: Path, dst: Path) -> str:
-    """src -> dst: hardlink (same filesystem) else copy · returns which one.
+    """src -> dst: hardlink (same filesystem) -> reflink (btrfs / xfs: shared blocks, copy-on-write, also across
+    subvolumes where a hardlink fails) -> plain copy · returns which one.
     dst is unlinked first: open(dst, "wb") on an existing hardlink would truncate the source."""
     if os.path.lexists(dst):
         os.unlink(dst)
@@ -186,10 +187,19 @@ def clone(src: Path, dst: Path) -> str:
         return "link"
     except OSError:
         pass
-    shutil.copy2(src, dst)
+    try:
+        import fcntl
+        with open(src, "rb") as s, open(dst, "wb") as d:
+            fcntl.ioctl(d.fileno(), FICLONE, s.fileno())
+        shutil.copystat(src, dst)
+        return "reflink"
+    except (OSError, ImportError):         # other filesystem, other OS: fall through
+        pass
+    shutil.copy2(src, dst)                 # also overwrites the empty file a failed ioctl left
     return "copy"
 
-CLONED: dict[str, int] = {"link": 0, "copy": 0}
+FICLONE = 0x40049409                       # linux/fs.h _IOW(0x94, 9, int)
+CLONED: dict[str, int] = {"link": 0, "reflink": 0, "copy": 0}
 
 def _skip_dir(p: Path) -> bool:
     """dirs never staged: dot-dirs and junk (by name) · the archive dir · the work dir if it sits inside root ·
@@ -224,7 +234,7 @@ def stage() -> tuple[list, list]:
     CONFLICTS.clear()
     ALIASES.clear()
     BAD_URLS.clear()
-    CLONED.update(link=0, copy=0)
+    CLONED.update(link=0, reflink=0, copy=0)
 
     external_symlinks: list[tuple[str, str]] = []   # (rel, target) escaping the root
     unpublished: list[str] = []                      # source files not staged
@@ -283,7 +293,8 @@ def stage() -> tuple[list, list]:
     # hook (kb_md.py) reads it: links to an alias -> its target · alias url -> redirect stub
     (STAGE.parent / ALIAS_JSON).write_text(json.dumps(ALIASES, indent=1, sort_keys=True), encoding="utf-8")
     if CLONED["copy"]:
-        info(yellow(f"  ⚠️ {CLONED['copy']} images COPIED (no hardlink on this filesystem) -> disk writes each rebuild"))
+        info(yellow(f"  ⚠️ {CLONED['copy']} images COPIED (no hardlink or reflink between root and work on this filesystem)"
+                    " -> their full size is written on every rebuild · fix: put `work` on the same filesystem as `root`"))
     info(f"  staged {green(str(n_md))} md + {green(str(n_img))} images" + (f" + {n_raw} raw (html/js)" if n_raw else "") + "  "
          f"({dim(str(len(unpublished)) + ' files not published')})"
          + (f" · {dim(str(len(ALIASES)) + ' md alias(es)')}" if ALIASES else ""))
