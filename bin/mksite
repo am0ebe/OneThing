@@ -94,9 +94,12 @@ os.environ.setdefault("NO_MKDOCS_2_WARNING", "1")
 os.environ["ONETHING_ROOT"] = str(ROOT)    # the mkdocs hook reads it (abs-path links -> page-relative)
 
 try:                                    # one pruning rule for the site, search, and the edit api
-    from kbserve import repo_ignored, linked_worktree, PRUNE_DIRS
+    from kbserve import repo_ignored, linked_worktree, vendored, PRUNE_DIRS
 except Exception:                       # noqa: BLE001  kbserve optional here: fall back to the plain rule
     PRUNE_DIRS = {"venv", ".venv", "env", "node_modules", "site-packages", "__pycache__"}
+
+    def vendored(root, rel) -> bool:
+        return False
 
     def repo_ignored(repo: str) -> set:
         return set()
@@ -193,6 +196,21 @@ def _skip_dir(p: Path) -> bool:
     a git worktree (second checkout of a repo: duplicate pages)."""
     return should_prune(p.name) or p == ROOT / ARCHIVE or p == WORK or linked_worktree(p)
 
+def _vendored_aliases(vdir: Path) -> None:
+    """`<projects>/<app>/<kit>/x.md` -> alias of `<projects>/<kit>/x.md` when that file exists: links into the
+    copy land on the project's own page, the copy's url becomes a redirect stub. No twin -> dropped."""
+    n = len(Path(PD).parts)
+    kit = Path(PD, vdir.parts[n + 1])
+    for root, dirs, files in os.walk(ROOT / vdir, followlinks=False):
+        dirs[:] = [d for d in dirs if not should_prune(d)]
+        for fn in files:
+            src = Path(root) / fn
+            if fn.endswith(".md") and not src.is_symlink():
+                rel = src.relative_to(ROOT)
+                canon = kit / rel.relative_to(vdir)
+                if (ROOT / canon).is_file():
+                    ALIASES[str(rel)] = str(canon)
+
 def stage() -> tuple[list, list]:
     """Rebuild STAGE from ROOT. Returns (external_symlinks, unpublished_files).
 
@@ -225,6 +243,9 @@ def stage() -> tuple[list, list]:
             if p.is_symlink():
                 _record_symlink(p, external_symlinks)
         relroot = rootp.relative_to(ROOT)
+        for d in [d for d in dirs if vendored(ROOT, relroot / d)]:   # copy of a sibling project (git subtree):
+            dirs.remove(d)                                           # the project's own folder is the page
+            _vendored_aliases(relroot / d)
         dirs[:] = [d for d in dirs if not _skip_dir(rootp / d) and not (rootp / d).is_symlink()]
 
         for fn in files:

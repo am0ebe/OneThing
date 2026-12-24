@@ -117,6 +117,11 @@ def make_fixture():
     (SRC / "sub" / "subm" / "s.md").write_text("# s\n")
     w("a.md", "# a\n[b](sub/b.md)\n")
     w("sub/b.md", "# b\n")
+    (SRC / "pr" / "blog" / ".git").mkdir(parents=True)             # blog = its own repo ...
+    w("pr/blog/guide.md", "# guide\n")
+    w("pr/garden/blog/guide.md", "# guide (vendored copy)\n")      # ... and garden carries a copy of it
+    w("pr/garden/blog/only_here.md", "# no twin in pr/blog\n")
+    w("pr/garden/blog/pic.png", "x")
     w("a.sync-conflict-20260102-101010-ABCDEFG.md", "# stale dup\n")
     w("venv/lib.md", "venv junk\n")
     w(".git/config", "[core]\n")
@@ -191,13 +196,16 @@ def test_stage_privacy():
     out = mksite.STAGE
     staged = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
     aj = out.parent / mksite.ALIAS_JSON
-    check(aj.is_file() and json.loads(aj.read_text()) == {"dup.md": "a.md", "sub/AGENTS.md": "a.md"},
+    check(aj.is_file() and json.loads(aj.read_text()) == {"dup.md": "a.md", "sub/AGENTS.md": "a.md",
+                                                           "pr/garden/blog/guide.md": "pr/blog/guide.md"},
           f"in-tree md symlinks -> aliases.json next to the stage (pruned, dangling, escaping -> none) {mksite.ALIASES}")
     check("`http://localhost|[::1]`" in (out / "v6.md").read_text() and "`" not in (SRC / "v6.md").read_text()
           and mksite.BAD_URLS == [("v6.md", 3, "http://localhost|[::1]")]
           and (out / "v6.md").stat().st_mtime_ns == (SRC / "v6.md").stat().st_mtime_ns,
           f"stage: bad bare url -> `code` in the STAGED copy only, source untouched, mtime kept, file:line named ({mksite.BAD_URLS})")
     check("a.md" in staged and "sub/b.md" in staged, "md copied (incl nested)")
+    check("pr/blog/guide.md" in staged and not any(x.startswith("pr/garden/blog/") for x in staged),
+          "copy of a sibling project (pr/garden/blog, pr/blog = own repo): not staged · md with a twin = alias, the rest dropped")
     check("img.png" in staged, "image copied")
     check("doc.pdf" not in staged, "pdf NOT copied (blob)")
     check("pr/garden/wf/a.html" in staged and "pr/garden/wf/rig.js" in staged, "raw html + js in an html_publish dir copied")
