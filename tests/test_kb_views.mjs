@@ -110,6 +110,27 @@ ok(!d.querySelector(".kb-c").classList.contains("open") && d.getElementById("c2"
 click(w, d.getElementById("out"));
 ok(!d.querySelector(".kb-c.open"), "click outside closes the card");
 
+console.log("[board card = fixed height -> +N more opens it wide]");
+{
+  const hd = new jsdom.JSDOM(`<body><p id="o">o</p><div class="kb-homes"><div class="kb-cards">
+<div class="kb-c" id="h1"><div class="kb-c-h">H1</div><ul class="kb-more" data-n="3">${li(9)}</ul></div>
+<div class="kb-c" id="h2"><div class="kb-c-h">H2</div><ul class="kb-more" data-n="3">${li(6)}</ul></div></div></div></body>`,
+    { runScripts: "outside-only", url: "http://kb.test/board.html" });
+  hd.window.eval(SRC); hd.window.KBV.init();
+  const hw = hd.window, h = hw.document, h1 = h.getElementById("h1"), h2 = h.getElementById("h2");
+  const vis1 = (c) => Array.from(c.querySelectorAll(".kb-more > li:not(.kb-more-btn)")).filter((x) => !x.hidden).length;
+  const mb = (c) => c.querySelector(".kb-more-btn button");
+  ok(vis1(h1) === 3 && mb(h1).textContent === "+6 more" && !h1.classList.contains("open"), "closed board card: 3 + '+6 more'");
+  click(hw, mb(h1));
+  ok(h1.classList.contains("open") && vis1(h1) === 9 && mb(h1).textContent === "less", "+N more -> card opens wide + all items (never unfolds inside the fixed box)");
+  click(hw, mb(h2));
+  ok(!h1.classList.contains("open") && vis1(h1) === 3 && h2.classList.contains("open") && vis1(h2) === 6, "+N more on another card -> the first closes + folds back");
+  click(hw, mb(h2));
+  ok(!h2.classList.contains("open") && vis1(h2) === 3 && mb(h2).textContent === "+3 more", "less -> card closed + folded (no open-but-folded state)");
+  click(hw, h1.querySelector(".kb-c-h")); click(hw, h.getElementById("o"));
+  ok(!h.querySelector(".kb-c.open") && vis1(h1) === 3, "head tap opens · click outside closes + folds");
+}
+
 console.log("[timeline]");
 const TL = { metrics: [{ k: "n", l: "commits" }, { k: "s", l: "open", agg: "last" }, { k: "p", l: "pd", agg: "avg" }],
   stack: { k: "m", l: "by kind", keys: ["alpha", "beta"] }, agg: "sum", gran: ["d", "w", "m", "y"], dflt: "w",

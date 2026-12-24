@@ -85,6 +85,11 @@ def link_path(raw, src_dir, root):
     if not tok:
         return None
     dest = (Path(tok) if os.path.isabs(tok) else (src_dir / tok)).resolve()
+    if "?" in tok and not dest.exists():              # `page.html?view` = a query on a real file, not a file name
+        bare = tok.split("?", 1)[0]
+        bd = (Path(bare) if os.path.isabs(bare) else (src_dir / bare)).resolve()
+        if bare and bd.exists():
+            tok, dest = bare, bd
     if os.path.isabs(tok) and root not in dest.parents and dest != root:
         return None                                   # absolute link pointing outside the root -> not ours
     return tok, dest

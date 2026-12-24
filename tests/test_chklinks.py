@@ -79,6 +79,12 @@ def main():
         check(sorted(raws.get("h.md", [])) == ["html_gone.md", "inline_gone.md"],
               "block html line is not links · markdown=\"1\" and inline-tag lines still checked")
 
+        (root / "q.html").write_text("<p>q</p>\n")
+        (root / "q.md").write_text("[q](q.html?view) · [nq](nq_gone.html?view)\n")
+        rq = [raw for raw, _ in json.loads(run(env, root, "--json").stdout or "{}").get("q.md", [])]
+        check(rq == ["nq_gone.html?view"], "`file.html?query`: file there = fine · file gone = still reported")
+        (root / "q.md").unlink()
+
         r = run(env, root, "--fix")
         check("sub/c.md" in (root / "b.md").read_text(), "--fix rewrites the moved link")
         check("`[name](some link)`" in (root / "a.md").read_text(), "--fix leaves code spans alone")

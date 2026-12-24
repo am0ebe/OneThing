@@ -21,5 +21,7 @@ First release. The project started as `kbkit` and is now called `onething`; the 
 - Fix: the label for a file the site does not carry was invisible, because its class was also the find filter's "hide this block" class. Found in a real browser; the class is now `kb-away`.
 - Links to a file that was moved (a folder reorg) are healed on the page when exactly one file of that name exists; the tooltip says where it went, and `links --fix` remains the repair for the md file.
 - `links`: a mistyped flag is an error (exit 2) instead of a silent report-only run.
+- `links`: `page.html?view` is read as a query on `page.html`, not as a missing file.
+- Board: a card keeps its spot when you switch tabs. Closed cards have one fixed height (two items and "+N more") wherever cards sit side by side; "+N more" opens the card wide. One phone column keeps free heights, where a fixed box would only double the scroll.
 - Design: `theme/kb_tokens.css` (type, spacing, state colours, 44px touch targets, focus ring), stronger card borders and page titles, today page aligned with its title. `tests/test_tokens.py` holds every text pair at 4.5:1 or better in both schemes.
 - Fixes: git worktrees stay off the site, raw html lines are not links, scrolling no longer clobbers a view's URL hash, a MkDocs venv whose interpreter is gone is rebuilt.

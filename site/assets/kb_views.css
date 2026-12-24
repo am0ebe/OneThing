@@ -70,6 +70,16 @@
 @media (min-width: 900px) { .kb-homes { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
 .kb-home-h { margin: .2rem 0 0 !important; font-size: .78rem; font-weight: 600; color: var(--kb-ink-muted, #999); }
 .kb-homes .kb-cards { grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); align-items: start; }
+/* fixed-height board cards: a closed card = head + load bar + 3 rows (2 items + "+N more", or 3 items; kbpages.BOARD_N = 2),
+   whatever it holds, so no card below it moves when you switch tabs. Touch: the more row keeps its 44px tap floor, so the box
+   is taller. Only where cards sit side by side (>= 30em): in one phone column a fixed box makes every tab as long as the
+   longest one. An open card (tap the head or "+N more") has a free height. */
+.kb-sw-p .kb-home-sum { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* one line on every tab, else the cards shift */
+.kb-homes { --kb-home-box: calc(6.6rem + 5px); }
+@media (pointer: coarse) { .kb-homes { --kb-home-box: calc(7.55rem + 5px); } }
+@media (min-width: 30em) { .kb-homes .kb-c:not(.open) { box-sizing: border-box; height: var(--kb-home-box); overflow: hidden; } }
+.kb-homes .kb-c-h { line-height: 1.4; white-space: nowrap; }
+.kb-homes .kb-c-h > a { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .kb-c.empty { opacity: .4; }
 .kb-c.empty .kb-c-h { cursor: default; }
 .kb-load { display: block; height: 3px; margin-top: .3rem; border-radius: 2px; width: calc(var(--l, 0) * 100%); background: var(--kb-cat-1, #7fb3d5); }

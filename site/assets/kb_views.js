@@ -89,11 +89,18 @@
     var b = document.createElement("button");
     b.type = "button"; b.textContent = "+" + (items.length - n) + " more";
     more.appendChild(b); ul.appendChild(more);
-    b.addEventListener("click", function (e) {
-      e.preventDefault(); e.stopPropagation();
+    function toggle() {
       var open = ul.classList.toggle("kb-more-open");
       items.slice(n).forEach(function (li) { li.hidden = !open; });
       b.textContent = open ? "less" : "+" + (items.length - n) + " more";
+    }
+    ul.__kbToggle = toggle;
+    b.addEventListener("click", function (e) {
+      e.preventDefault(); e.stopPropagation();
+      // a board card has a fixed height, so the rest cannot unfold in place: "+N more" opens the card wide, "less" closes it
+      var c = ul.closest && ul.closest(".kb-homes .kb-c");
+      if (c) return openCard(c, !c.classList.contains("open"));
+      toggle();
     });
   }
 
@@ -101,16 +108,16 @@
   function cardClick(e) {
     var h = e.target.closest && e.target.closest(".kb-c:not(.empty) > .kb-c-h");   // empty card = nothing to open
     if (!h || e.target.closest("a")) return;                           // the area link still navigates
-    var c = h.parentNode, open = !c.classList.contains("open");
+    openCard(h.parentNode, !h.parentNode.classList.contains("open"));
+  }
+  function openCard(c, open) {                                         // one open card per grid
     sel(c.parentNode, ":scope > .kb-c.open").forEach(function (x) { if (x !== c) setCard(x, false); });
     setCard(c, open);
   }
   function setCard(c, open) {
     c.classList.toggle("open", open);
     var ul = c.querySelector(".kb-more");
-    if (!ul) return;
-    var b = ul.querySelector(":scope > .kb-more-btn button");
-    if (b && ul.classList.contains("kb-more-open") !== open) b.click();
+    if (ul && ul.__kbToggle && ul.classList.contains("kb-more-open") !== open) ul.__kbToggle();
   }
 
   /* ── click outside / Esc closes (data-closed switches + open cards) ───── */

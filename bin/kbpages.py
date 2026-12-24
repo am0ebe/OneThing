@@ -53,7 +53,7 @@ def _load(name: str, path: Path):
 BOARD_TABS = (("needs", "📥", "needs", f"what only {D.OWNER} can move"), ("wip", "⏳", "wip", "in flight"),
               ("eval", "👀", "eval", "built, waits for a verdict"), ("ms", "🏔️", "ms", "milestones"),
               ("bl", "🔵", "bl", "backlog · top = committed"))
-BOARD_N = 3                      # items per card before "+N more"
+BOARD_N = 2                      # items per board card before "+N more" · box = 3 rows, css --kb-home-box
 
 
 def board_homes(root: Path) -> tuple:
@@ -97,7 +97,8 @@ def _board_panel(by: dict, todo: dict, priv: dict, what: str, moj: str, homes=No
                                                       " · counts only</li></ul>" if pn else ""), "priv" + ("" if pn else " empty")))
     grp = "".join(f'<div class="kb-home"><p class="kb-home-h">{h}</p><div class="kb-cards">{"".join(cs)}</div></div>'
                   for h, cs in (("🌱 life", lc), ("🛠️ projects", [home(a) for a in proj])) if cs)
-    body = f'<p class="kb-sw-sum">{summ}</p><div class="kb-homes">{grp}</div>'
+    # kb-home-sum = always one line (css): a summary that wraps to two lines in one tab only pushed every card down
+    body = f'<p class="kb-sw-sum kb-home-sum">{summ}</p><div class="kb-homes">{grp}</div>'
     return body, tot
 
 
