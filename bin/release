@@ -17,7 +17,8 @@ What: runs the steps below and changes nothing outside a temp folder. It never p
     plan     print what the real release would do (tag, push, release notes from CHANGELOG.md)
 Environment (all optional; a missing one turns its step into a visible ⚠️ skip):
   ONETHING_LEAKCK  path to the leak gate script · ONETHING_WEB  path to the site repo that shows the demo
-  NODE_PATH        folder holding node_modules/jsdom · ONETHING_VENV  reuse a MkDocs venv (faster build)
+  NODE_PATH        folder holding node_modules/jsdom · ONETHING_VENV  reuse a MkDocs venv (faster build; the tests
+                   that build a real site need one: without it the tests row is a ⚠️, in --ci a failure)
 Usage: bin/release [-n] [-c] [-s LIST] [-k] [-l]
   -n, --dry-run   run the checks (the only mode for now) · -c, --ci  CI steps only: version,tests,wheel,smoke · jsdom required
   -s, --steps LIST  comma list of steps · -k, --keep  keep the temp folder · -l, --list  list the steps · -h, --help · -V, --version
@@ -162,7 +163,12 @@ def step_tests():
         mark = BAD if state.get("ci") else WARN
         return row("tests", mark, f"{n_ok} passed, {len(skipped)} skipped, not run: {', '.join(js)} "
                                   "(jsdom missing: npm i --no-save jsdom, or set NODE_PATH)")
-    row("tests", OK, f"{n_ok} test files passed")
+    nobuild = [l.split()[1] for l in lines if l.startswith("✔️ test_") and "real-build checks not run" in l]
+    if nobuild:                      # green files whose checks against a really built site did not run = not proof
+        return row("tests", BAD if state.get("ci") else WARN,
+                   f"{n_ok} test files passed, but {', '.join(nobuild)} ran without the real-build checks "
+                   "(no MkDocs venv: set ONETHING_VENV or ONETHING_TEST_VENV to one that has mkdocs-material)")
+    row("tests", OK, f"{n_ok} test files passed (real-build checks included)")
 
 
 def step_leak():

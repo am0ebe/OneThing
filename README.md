@@ -201,7 +201,9 @@ without it they are skipped and the summary says so.
 into a fresh venv, a build and a short serve of the bundled demo, and a printout of the tag, push and
 release notes a real release would use. It pushes, tags and publishes nothing. `bin/release --ci` is the
 subset CI runs. Optional checks switch on with `ONETHING_LEAKCK` (a leak gate script) and `ONETHING_WEB`
-(a site repo with `bin/kbdemo`); without them those rows show a ⚠️ skip.
+(a site repo with `bin/kbdemo`); without them those rows show a ⚠️ skip. The tests that build a real
+site need a MkDocs venv (`ONETHING_VENV`, e.g. `<work>/.venv` after one `onething build`); without one
+the tests row is a ⚠️ that names the files, and in `--ci` a failure.
 
 ## License
 

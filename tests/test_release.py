@@ -147,6 +147,22 @@ try:
     ck("skipped js test: ⚠️ and rc 0 locally", r.returncode == 0 and "⚠️" in r.stdout and "test_x.mjs" in r.stdout)
     r = run("--ci", "-s", "tests", script=script)
     ck("skipped js test under --ci: ✘ rc 1 (CI must install jsdom)", r.returncode == 1)
+    (fake / "bin" / "onething").write_text(
+        '#!/usr/bin/env python3\nimport sys\nVERSION = "1.2.3"\n'
+        'a = sys.argv[1:]\nif a == ["-V"]: print("fakekit 1.2.3")\n'
+        'elif a == ["test"]: print("✔️ test_a.py\\n✔️ test_mksite.py · real-build checks not run (no MkDocs venv)\\n\\n✔️ all pass")\n')
+    r = run("-n", "-s", "tests", script=script)
+    ck("green file without its real-build checks: ⚠️ naming the file, rc 0 locally (a pass that proves less is not a ✔)",
+       r.returncode == 0 and re.search(r"(?m)^tests\s+⚠️", r.stdout) is not None and "test_mksite.py ran without the real-build checks" in r.stdout,
+       r.stdout[-300:])
+    r = run("--ci", "-s", "tests", script=script)
+    ck("... under --ci: ✘ rc 1 (CI must bring a MkDocs venv)", r.returncode == 1 and "ONETHING_VENV" in r.stdout)
+    (fake / "bin" / "onething").write_text(
+        '#!/usr/bin/env python3\nimport sys\nVERSION = "1.2.3"\n'
+        'a = sys.argv[1:]\nif a == ["-V"]: print("fakekit 1.2.3")\n'
+        'elif a == ["test"]: print("✔️ test_a.py\\n✔️ test_mksite.py\\n\\n✔️ all pass")\n')
+    r = run("--ci", "-s", "tests", script=script)
+    ck("all files with their build checks: ✔ row says so", r.returncode == 0 and "2 test files passed (real-build checks included)" in r.stdout)
 finally:
     shutil.rmtree(td, ignore_errors=True)
 

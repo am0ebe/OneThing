@@ -264,7 +264,9 @@ def cmd_test(args):
     if args and args[0] in ("-h", "--help"):
         print("usage: onething test [NAME ...]\n\nRun tests/test_*.py (python) and tests/test_*.mjs (node + jsdom), one line each.\n"
               "NAME = substring filter (onething test pile). rc 1 if any test fails.\n"
-              "Node tests are skipped (a warning, not a failure) when node or jsdom is missing.")
+              "Node tests are skipped (a warning, not a failure) when node or jsdom is missing.\n"
+              "Tests that build a real site need MkDocs: ONETHING_TEST_VENV=<venv with mkdocs-material> (ONETHING_VENV counts too).\n"
+              "Without it those checks do not run and the file's line says so; nothing is downloaded by the tests.")
         return 0
     tdir = REPO / "tests"
     files = sorted(p for p in tdir.glob("test_*") if p.suffix in (".py", ".mjs"))
@@ -274,8 +276,12 @@ def cmd_test(args):
         print("no tests found")
         return 1
     node = _node_ok() if any(p.suffix == ".mjs" for p in files) else False
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("ONETHING_", "KBKIT_")) or k == "ONETHING_E2E"}   # old KBKIT_* too: kitconf maps them
-    bad = skipped = 0
+    env = {k: v for k, v in os.environ.items()       # old KBKIT_* too: kitconf maps them
+           if not k.startswith(("ONETHING_", "KBKIT_")) or k in ("ONETHING_E2E", "ONETHING_TEST_VENV")}
+    venv = os.environ.get("ONETHING_TEST_VENV") or os.environ.get("ONETHING_VENV") or ""
+    if venv and (Path(venv).expanduser() / "bin" / "mkdocs").exists():       # a MkDocs venv you already have: the tests
+        env["ONETHING_TEST_VENV"] = str(Path(venv).expanduser())             # that build a real site use it (never download one)
+    bad = skipped = nobuild = 0
     for p in files:
         if p.suffix == ".mjs":
             if not node:
@@ -288,18 +294,23 @@ def cmd_test(args):
         try:
             r = subprocess.run(cmd, cwd=tdir, env=env, capture_output=True, text=True, timeout=900)
             rc, tail = r.returncode, (r.stdout + r.stderr).strip().splitlines()[-1:] or [""]
+            part = "no mkdocs venv" in r.stdout          # the file passed, but its real-build checks did not run
         except subprocess.TimeoutExpired:
-            rc, tail = 1, ["timeout"]
+            rc, tail, part = 1, ["timeout"], False
         if rc == 0 and tail[0].startswith("~ ") and "skipped" in tail[0]:
             print(f"⚠️ {p.name} {tail[0][2:][:100]}")
             skipped += 1
         elif rc == 0:
-            print(f"✔️ {p.name}")
+            print(f"✔️ {p.name}" + (" · real-build checks not run (no MkDocs venv)" if part else ""))
+            nobuild += part
         else:
             bad += 1
             print(f"❌ {p.name} (rc {rc}) {tail[0][:100]}")
     note = (f" · ⚠️ {skipped} skipped (jsdom: `npm i --no-save jsdom` or NODE_PATH · install e2e: ONETHING_E2E=1)"
             if skipped else "")
+    if nobuild:
+        note += (f" · ⚠️ {nobuild} file(s) without their real-build checks: "
+                 "ONETHING_TEST_VENV=<venv with mkdocs-material> (after one `onething build`: <work>/.venv)")
     print(f"\n{'❌ ' + str(bad) + ' failed' if bad else '✔️ all pass'}{note}")
     return 1 if bad else 0
 
