@@ -135,9 +135,40 @@ The full format — sections, modifiers, tags, review boxes — is in
 | `bl` | groom the backlog: sort · next · dups · lint |
 | `tidy` | move fully ticked `👀` items to `✔️` |
 | `dash` | print the overview page |
+| `plugins` | your own build hooks: which are listed, which load |
 | `links` | audit internal md links (`--fix` repairs the deterministic ones) |
 | `test` | run the test suite |
 | `st` | short status: config · site built? · server up? |
+
+## Your own pages (plugins)
+
+Every setup has a few pages nobody else needs: a stats panel, a reading list with covers, a page
+another tool generates. A plugin adds them at build time, so you never have to fork the kit.
+
+```toml
+# onething.toml
+plugins = ["my_plugin.py"]       # python files, relative to this file
+```
+
+```python
+# my_plugin.py — every hook is optional
+def stage(ctx):                          # add or replace pages in the staged copy
+    (ctx.stage / "stats.md").write_text("# stats\n")
+
+def tabs(ctx):                           # show them in the first (overview) tab
+    return [("📈 stats", "stats.md")]
+
+def assets(ctx):                         # your own .js / .css, loaded on every page
+    return [ctx.here / "stats.js"]
+
+def page(ctx, rel, markdown, meta):      # change a page right before it is rendered
+    return markdown
+```
+
+A plugin only ever touches the staged copy, never your notes. One that fails is named in the
+build output and skipped; the site still builds. It is your own code and runs with your rights,
+so only list files you trust. `onething plugins` shows which ones load, `onething plugins -h`
+the full contract.
 
 ## Private by construction
 

@@ -19,6 +19,7 @@ archive_dir  = "pr/.old"     # finished projects, off the site
 private_areas = []           # e.g. ["health"]: counts only, item text never reaches a page
 html_publish  = []           # e.g. ["pr/*/proto"]: raw html published as-is
 editor_url    = ""           # `e` key opens the page's source, e.g. "vscode://file{path}:{line}" · "" = off
+plugins       = []           # your own build hooks, e.g. ["my_plugin.py"] (python files, relative to this file) · `onething plugins -h`
 
 # Calendar sync (`onething cal`, optional): dated lines under ## 📆 <-> a CalDAV calendar.
 # The password goes in $ONETHING_CAL_PASS or password_file, never here.

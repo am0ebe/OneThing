@@ -76,6 +76,10 @@ flowchart LR
   and never follows a symlink. Areas listed in `private_areas` reach the views as counts only.
 - **Generated pages** (board, map, dash) are written into the stage, never into your tree, so
   a rebuild cannot loop and your folder stays hand-written.
+- **Plugins** (`plugins = [...]` in `onething.toml`) are the owner's own build hooks: `stage`
+  adds or replaces pages in the stage after the kit wrote its own, `tabs` and `assets` put them
+  in the nav and load their js and css, `page` changes one page's markdown at render time. They
+  see the staged copy only. A plugin that raises is named and skipped, the build goes on.
 - **The write path** goes the other way: the browser sends "change this line", `kbitems`
   checks the line still has the same content (else HTTP 409, reload), patches the file and
   journals the change for undo. Then the site rebuilds.
@@ -100,6 +104,7 @@ bin/kitconf.py      reads onething.toml (the only place your layout lives)
 bin/tags.py         every symbol: sections, modifiers, owner marks
 bin/todo_md.py      the one todo parser: sections, items, spans
 bin/mksite          build: stage -> mkdocs -> verify
+bin/plugins.py      your own build hooks: stage, tabs, assets, page
 bin/kbserve.py      serve + edit API (token, Host check, atomic writes)
 bin/kbitems.py      one-bullet patches: edit, note, tick, move, delete, undo
 bin/deck_lib.py     scan + gather + render, shared by pages and CLIs

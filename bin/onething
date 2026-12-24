@@ -39,6 +39,7 @@ VERBS = [
     ("cal", "todos", ["calsync.py"], "dated lines ⬄ your CalDAV calendar (phone via DAVx5) · dry run unless --apply"),
     ("bl", "todos", ["bltool"], "backlog hygiene: sort · next · dups · lint"),
     ("dash", "dash", ["mkdeck"], "write the overview page (mkdeck)"),
+    ("plugins", "check", ["plugins.py"], "your own build hooks: which are listed, which load · -h = how to write one"),
     ("links", "check", ["chklinks.py"], "audit md links · --fix repairs the unambiguous ones"),
     ("test", "check", None, "run every test under tests/, one line each"),
     ("st", "check", None, "short status: config · site built? · server up?"),
@@ -62,6 +63,8 @@ def usage(out=sys.stdout):
 def run(argv):
     """exec a onething bin (relative = BIN) · never returns"""
     p = BIN / argv[0]
+    if p.is_file() and not os.access(p, os.X_OK):       # a module without the exec bit (or an installer dropped it)
+        os.execv(sys.executable, [sys.executable, str(p), *argv[1:]])
     exe = str(p) if p.exists() else (shutil.which(argv[0]) or argv[0])
     os.execvp(exe, [exe, *argv[1:]])
 

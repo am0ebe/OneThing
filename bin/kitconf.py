@@ -47,6 +47,7 @@ DEFAULTS = {
     "editor_url": "",            # `e` key opens the source in an editor: url template with {path} {line} · "" = off
     "areas": {},                 # code -> {emoji, label} · order = tab order
     "projects": {},              # name -> {emoji, label, parked?}
+    "plugins": [],               # your own build hooks: python files, relative to the toml (bin/plugins.py)
     "cal": {},                   # calsync: url · user · password_file · calendar · route · days (password never here)
 }
 
@@ -115,6 +116,8 @@ PRIVATE_AREAS = set(CFG["private_areas"])
 HTML_PUBLISH = list(CFG["html_publish"])
 EDITOR_URL = str(CFG["editor_url"])
 CAL = dict(CFG["cal"] or {})                # calsync settings ([cal] table)
+PLUGINS = [(p if p.is_absolute() or not CONFIG_FILE else CONFIG_FILE.parent / p)   # as listed; $ONETHING_PLUGINS wins (plugins.paths)
+           for p in (Path(str(x)).expanduser() for x in CFG["plugins"] or [])]
 
 
 def _entries(tbl: dict) -> list[tuple[str, str, str, bool]]:
@@ -143,4 +146,5 @@ def describe() -> str:
         f"proj    {' '.join(e + ' ' + c for c, e, _, _ in PROJECTS) or '-'}",
         f"private {' '.join(sorted(PRIVATE_AREAS)) or '-'}",
         f"cal     {CAL.get('url') or '-'}" + (f"  ->  {CAL.get('calendar') or 'personal'}" if CAL.get("url") else ""),
+        f"plugins {' · '.join(str(p) for p in PLUGINS) or '-'}",
     ])

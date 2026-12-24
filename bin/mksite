@@ -391,7 +391,68 @@ def gen_pages() -> int:
     return n
 
 def _meta_pages() -> list:
-    return [(t, p) for t, p in META_PAGES if (STAGE / p).is_file()]
+    out = [(t, p) for t, p in META_PAGES if (STAGE / p).is_file()]
+    global _TABS
+    if _TABS is None:                                             # once per staging (nav, index and home all ask)
+        _TABS = PLUGINS.call(_plugins(), "tabs", _ctx())
+    for f, got in _TABS:                                          # a plugin's own overview pages, after the kit's
+        try:
+            for label, rel in got or ():
+                if (STAGE / str(rel)).is_file() and str(rel) not in [p for _, p in out]:
+                    out.append((str(label), str(rel)))
+        except (TypeError, ValueError):
+            PLUGINS.warn(f"{f.name}: tabs() must return [(label, 'page.md'), ...], ignored")
+    return out
+
+
+# ── 2·plugins: the owner's own build hooks (bin/plugins.py) ────────────────
+import plugins as PLUGINS  # noqa: E402
+_PLUG: list | None = None
+_TABS: list | None = None
+
+def _plugins() -> list:
+    """the loaded plugin modules (once per run) · also exports their paths for the mkdocs hook (`page`)."""
+    global _PLUG
+    if _PLUG is None:
+        files = PLUGINS.paths(kitconf.PLUGINS)
+        _PLUG = PLUGINS.load(files)
+        os.environ[PLUGINS.ENV] = os.pathsep.join(str(f) for f, _ in _PLUG)
+        if _PLUG:                           # what the hook's ctx is built from (same values as here)
+            WORK.mkdir(parents=True, exist_ok=True)
+            (WORK / PLUGINS.CTX_JSON).write_text(json.dumps(
+                {"root": str(ROOT), "stage": str(STAGE), "work": str(WORK), "config": kitconf.CFG}, default=str), encoding="utf-8")
+            os.environ[PLUGINS.CTX_ENV] = str(WORK / PLUGINS.CTX_JSON)
+    return _PLUG
+
+def _ctx():
+    return PLUGINS.Ctx(ROOT, STAGE, WORK, kitconf.CFG, QUIET)
+
+def plugin_stage() -> None:
+    """`stage(ctx)` of every plugin: add or replace files in the staged copy (never in the source tree)."""
+    global _TABS
+    _TABS = None
+    mods = _plugins()
+    if not mods:
+        return
+    before = {p: p.stat().st_mtime_ns for p in STAGE.rglob("*.md")}
+    ran = PLUGINS.call(mods, "stage", _ctx())
+    after = {p: p.stat().st_mtime_ns for p in STAGE.rglob("*.md")}
+    new = sum(1 for p in after if p not in before)
+    chg = sum(1 for p, m in after.items() if p in before and before[p] != m)
+    info(f"  plugins: {green(str(len(mods)))} loaded · stage hooks {len(ran)} · {green(str(new))} page(s) added"
+         + (f" · {chg} replaced" if chg else ""))
+
+def _plugin_assets() -> list:
+    """js / css files the plugins ship -> copied to assets/plugin/, loaded on every page (after the kit's own)."""
+    out = []
+    for f, got in PLUGINS.call(_plugins(), "assets", _ctx()):
+        for a in got or ():
+            a = Path(str(a))
+            if a.is_file() and a.suffix in (".js", ".css"):
+                out.append(a)
+            else:
+                PLUGINS.warn(f"{f.name}: asset {a} is not a .js / .css file, ignored")
+    return out
 
 
 # ── 2a. homepage + landing/companion resolution (tags.py specs) ──────────────
@@ -662,6 +723,12 @@ def gen_assets():
         (adir / "vendor").mkdir(exist_ok=True)
         for f in sorted(vend.glob("*.js")):
             shutil.copy2(f, adir / "vendor" / f.name)
+    PLUGIN_ASSETS.clear()
+    for a in _plugin_assets():                         # a plugin's own js / css -> assets/plugin/ (render_config lists them)
+        (adir / "plugin").mkdir(exist_ok=True)
+        shutil.copy2(a, adir / "plugin" / a.name)
+        if f"assets/plugin/{a.name}" not in PLUGIN_ASSETS:
+            PLUGIN_ASSETS.append(f"assets/plugin/{a.name}")
     # site settings for the front end (who counts as "owner", base url, title) - loaded before kb.js
     conf = {"owner": kitconf.OWNER, "others": list(kitconf.OTHERS), "url": kitconf.URL, "title": TITLE}
     extra = ""
@@ -782,6 +849,15 @@ def _nav_yaml(entries, ind: int = 1) -> list:
     return out
 
 _NAV_RE = re.compile(r"^nav:\s*$.*?(?=^\S|\Z)", re.M | re.S)
+PLUGIN_ASSETS: list = []                # stage-relative js / css shipped by plugins (gen_assets fills it)
+
+def _list_add(body: str, key: str, items: list) -> str:
+    """append `  - item` lines to the top-level yaml list `key:` of the canonical config (after its last entry)."""
+    if not items:
+        return body
+    m = re.search(rf"(?m)^{key}:[ \t]*\n(?:[ \t]+.*\n|[ \t]*\n(?=[ \t]+\S))*", body)
+    add = "".join(f"  - {i}\n" for i in items)
+    return body[:m.end()] + add + body[m.end():] if m else body.rstrip() + f"\n\n{key}:\n{add}"
 def render_config():
     """Write <work>/mkdocs.yml = canonical site/mkdocs.yml + site settings + generated nav."""
     body = _NAV_RE.sub("", (KBSITE / "mkdocs.yml").read_text(encoding="utf-8"))
@@ -790,6 +866,8 @@ def render_config():
         body = re.sub(rf"(?m)^{key}:.*$", lambda m, k=key, v=val: f"{k}: {_q(v)}", body)
     # cache-bust: stamp every theme/asset ref with the build time so a browser cannot serve a
     # stale kb.js/kb_index.js over file:// (the query is ignored when reading the file)
+    body = _list_add(body, "extra_css", [a for a in PLUGIN_ASSETS if a.endswith(".css")])
+    body = _list_add(body, "extra_javascript", [a for a in PLUGIN_ASSETS if a.endswith(".js")])
     ts = int(time.time())   # no $ anchor: these lines may carry trailing # comments
     body = re.sub(r"(?m)^(\s+-\s+)((?:theme|assets)/[^\s?#]+)", rf"\1\2?v={ts}", body)
     banner = ("# GENERATED by mksite - do not edit.\n"
@@ -857,6 +935,11 @@ def build() -> tuple[bool, int]:
     errs = [l for l in out.splitlines() if "ERROR" in l or "Traceback" in l]
     for l in errs:
         print(red("  " + l))
+    plug = [l for l in out.splitlines() if "⚠️ plugin" in l]      # a page hook that failed inside mkdocs: say it once per line
+    for l in plug[:20]:
+        print(yellow("  " + l.strip()))
+    if len(plug) > 20:
+        print(yellow(f"  ... {len(plug) - 20} more plugin warning(s)"))
     if warns and not QUIET:
         print(dim(f"  {len(warns)} mkdocs warning(s) (link warnings are re-checked below)"))
     ok = proc.returncode == 0
@@ -1302,7 +1385,7 @@ def _restage(prev_set: list[str]) -> list[str]:
     regenerate mkdocs.yml when the file set changed (add/rename/remove -> nav
     moves) - content-only edits skip it, so the browser gets a smooth content
     reload instead of a full config restart."""
-    stage(); gen_pages(); gen_homepage(); gen_assets()
+    stage(); gen_pages(); plugin_stage(); gen_homepage(); gen_assets()
     cur = _src_md()
     if cur != prev_set:
         render_config()
@@ -1388,6 +1471,7 @@ def main() -> int:
         for rel, tgt in external[:20]:
             print(dim(f"    {rel} -> {tgt}"))
     gen_pages()                           # board · map ... -> stage root, before the config (meta tab)
+    plugin_stage()                        # the owner's own pages (onething.toml `plugins`), may replace a generated one
     gen_homepage()
     gen_assets()
     render_config()                       # mkdocs.yml = canonical + generated nav

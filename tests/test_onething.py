@@ -47,6 +47,11 @@ with tempfile.TemporaryDirectory() as tmp:
     r = run("config", env={"ONETHING_ROOT": str(t / "r"), "ONETHING_WORK": str(t / "w"), "ONETHING_CONFIG": str(t / "none.toml")})
     ck("config prints root + work + owner", r.returncode == 0 and str(t / "r") in r.stdout and str(t / "w") in r.stdout
        and "owner" in r.stdout)
+    r = run("plugins", env={"ONETHING_ROOT": str(t / "r"), "ONETHING_WORK": str(t / "w"), "ONETHING_CONFIG": str(t / "none.toml")})
+    ck("`onething plugins` with none listed: rc 0 + how to list one (runs although plugins.py has no exec bit)",
+       r.returncode == 0 and "no plugins listed" in r.stdout and "plugins = [" in r.stdout)
+    r = run("plugins", "-h")
+    ck("`onething plugins -h` = the hook contract", r.returncode == 0 and all(h in r.stdout for h in ("def stage(ctx)", "def tabs(ctx)", "def assets(ctx)", "def page(ctx")))
     r = run("config", env={"ONETHING_CONFIG": str(REPO / "demo" / "onething.toml")})
     ck("config on the demo: areas + projects listed", "home" in r.stdout and "garden" in r.stdout and "🙋" in r.stdout)
 

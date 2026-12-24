@@ -23,5 +23,7 @@ First release. The project started as `kbkit` and is now called `onething`; the 
 - `links`: a mistyped flag is an error (exit 2) instead of a silent report-only run.
 - `links`: `page.html?view` is read as a query on `page.html`, not as a missing file.
 - Board: a card keeps its spot when you switch tabs. Closed cards have one fixed height (two items and "+N more") wherever cards sit side by side; "+N more" opens the card wide. One phone column keeps free heights, where a fixed box would only double the scroll.
+- Plugins: `plugins = ["my_plugin.py"]` in `onething.toml` lists your own build hooks. `stage` adds or replaces pages in the staged copy, `tabs` and `assets` put them in the overview tab and load their js and css, `page` changes a page's markdown at render time. A plugin that fails is named and skipped; the site still builds. `onething plugins` shows which load.
+- Site: a folder that is a copy of a sibling project (a git subtree of `pr/<kit>` inside `pr/<app>/<kit>`) is no longer built as duplicate pages. Links into the copy land on the project's own page. Search and the dashboard already skipped these.
 - Design: `theme/kb_tokens.css` (type, spacing, state colours, 44px touch targets, focus ring), stronger card borders and page titles, today page aligned with its title. `tests/test_tokens.py` holds every text pair at 4.5:1 or better in both schemes.
 - Fixes: git worktrees stay off the site, raw html lines are not links, scrolling no longer clobbers a view's URL hash, a MkDocs venv whose interpreter is gone is rebuilt.

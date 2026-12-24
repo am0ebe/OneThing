@@ -189,9 +189,27 @@ def stub_html(alias: str, target: str) -> str:
             f'<p>{_h.escape(os.path.basename(alias))} -> <a href="{href}">{_h.escape(target)}</a></p>\n')
 
 
+PLUG: tuple = ([], None)          # (plugin modules, ctx) · the owner's `page` hooks (bin/plugins.py), loaded once per build
+
+
+def load_plugins() -> tuple:
+    import sys
+    here = os.path.dirname(os.path.abspath(__file__))
+    bin_dir = os.path.normpath(os.path.join(here, "..", "..", "bin"))
+    try:
+        if bin_dir not in sys.path:
+            sys.path.insert(0, bin_dir)
+        import plugins
+        return plugins.for_hook() + (plugins,)
+    except Exception as e:                           # noqa: BLE001  no plugin may take the build down
+        print(f"  ⚠️ plugins not loaded in the page hook ({type(e).__name__}: {e})", file=sys.stderr)
+        return [], None, None
+
+
 def on_pre_build(config):
-    global ALIASES
+    global ALIASES, PLUG
     ALIASES = load_aliases(config["docs_dir"])
+    PLUG = load_plugins()
 
 
 def on_post_build(config):
@@ -224,6 +242,8 @@ def unshield(html: str) -> str:
 
 
 def on_page_markdown(markdown, page, config, files):
+    if PLUG[0]:                                      # the owner's page hooks first, the kit's fixes run on their output
+        markdown = PLUG[2].pipe(PLUG[0], PLUG[1], page.file.src_uri, markdown, page.meta or {})
     md = alias_links(markdown, page.file.src_uri, ALIASES)
     return shield(loosen(callouts(md)))
 
