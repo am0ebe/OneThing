@@ -366,10 +366,8 @@ def _record_symlink(p: Path, external: list):
 # ── 2. generated pages (board · map · ...) ─────────────────────────────────
 # kbpages renders them from the staged todo files. Called defensively: a renderer that
 # is missing or fails is skipped with a note, never aborts the build.
-PAGE_RENDERERS = [("today.md", "render_today"), ("dash.md", "render_dash"), ("board.md", "render_board"), ("map.md", "render_map"),
-                  ("tok.md", "render_tok"), ("bins.md", "render_bins"), ("evals.md", "render_evals")]
-META_PAGES = [("🎯 today", "today.md"), ("📊 dash", "dash.md"), ("🗂️ board", "board.md"), ("🗺️ map", "map.md"),
-              ("🔥 tokens", "tok.md"), ("🪛 bins", "bins.md"), ("🃏 evals", "evals.md")]
+PAGE_RENDERERS = [("today.md", "render_today"), ("dash.md", "render_dash"), ("board.md", "render_board"), ("map.md", "render_map")]
+META_PAGES = [("🎯 today", "today.md"), ("📊 dash", "dash.md"), ("🗂️ board", "board.md"), ("🗺️ map", "map.md")]
 
 def gen_pages() -> int:
     """Write generated overview pages into the stage root only (never into the source tree).
@@ -395,14 +393,22 @@ def _meta_pages() -> list:
     global _TABS
     if _TABS is None:                                             # once per staging (nav, index and home all ask)
         _TABS = PLUGINS.call(_plugins(), "tabs", _ctx())
+    kit, mine = {p for _, p in out}, set()
     for f, got in _TABS:                                          # a plugin's own overview pages, after the kit's
         try:
             for label, rel in got or ():
-                if (STAGE / str(rel)).is_file() and str(rel) not in [p for _, p in out]:
-                    out.append((str(label), str(rel)))
+                label, rel = str(label), str(rel)
+                if not (STAGE / rel).is_file() or rel in mine:    # no such staged page · named twice -> first wins
+                    continue
+                mine.add(rel)
+                if rel in kit:                                    # a kit page: the plugin's label replaces the kit's
+                    out = [(label if p == rel else t, p) for t, p in out]
+                else:
+                    out.append((label, rel))
         except (TypeError, ValueError):
             PLUGINS.warn(f"{f.name}: tabs() must return [(label, 'page.md'), ...], ignored")
-    return out
+    want = [w for w in kitconf.TAB_ORDER if w.endswith(".md")]    # `tab_order` also sorts the overview pages (by md path)
+    return sorted(out, key=lambda tp: want.index(tp[1]) if tp[1] in want else len(want)) if want else out
 
 
 # ── 2·plugins: the owner's own build hooks (bin/plugins.py) ────────────────
@@ -752,7 +758,9 @@ def _file_key(p: Path):
     n = p.name.lower()
     # todo first -> with navigation.indexes it becomes each area's section landing,
     # so clicking the top emoji tab opens the todo file directly
-    rank = (0 if n.startswith("todo") else 1 if n in ("index.md", "readme.md")
+    # ... unless a plugin generated the folder's index.md (no source file): that landing was made to lead
+    made = n == "index.md" and not (ROOT / p.relative_to(STAGE)).exists()
+    rank = (-1 if made else 0 if n.startswith("todo") else 1 if n in ("index.md", "readme.md")
             else 2 if n.startswith("notes") else 3 if n == "claude.md" else 4)
     return (rank, n)
 
@@ -788,20 +796,63 @@ def _nav_top_dirs() -> list:
     if pd.is_dir():
         for d in sorted(p for p in pd.iterdir() if p.is_dir() and p.name not in known and p.name != "assets"):
             add(f"{PD}/{d.name}")
+    return _tab_order([r for r in out if not _tab_hidden(r)])
+
+def _tab_key(rel: str) -> str:
+    """what `tab_order` / `tab_hide` call a tab: the area code, the project name, or the folder name."""
+    return rel[len(PD) + 1:] if rel.startswith(PD + "/") else rel
+
+def _tab_hidden(rel: str) -> bool:
+    """`tab_hide`: no tab for this folder (by name or by path) · its pages are still built, linked and searchable.
+    A folder folded into another tab (`tab_fold`) has no tab of its own either."""
+    return bool({rel, _tab_key(rel)} & (set(kitconf.TAB_HIDE) | set(kitconf.TAB_FOLD)))
+
+def _tab_rel(key: str) -> str | None:
+    """a `tab_*` name -> the staged folder it means: a path as written, an area / top-level folder, or a project."""
+    for rel in (key, f"{PD}/{key}"):
+        if (STAGE / rel).is_dir():
+            return rel
+    return None
+
+def _folded_into(rel: str) -> list:
+    """folders `tab_fold` puts under the tab `rel` (in the order listed)."""
+    out = []
+    for src, dst in kitconf.TAB_FOLD.items():
+        s = _tab_rel(src)
+        if s and s != rel and dst in (rel, _tab_key(rel)):
+            out.append(s)
     return out
 
+def _tab_order(rels: list) -> list:
+    """`tab_order`: the listed tabs first, in that order · the rest keep the default order behind them."""
+    want = list(kitconf.TAB_ORDER)
+    if not want:
+        return rels
+    def pos(r):
+        for k in (r, _tab_key(r)):
+            if k in want:
+                return want.index(k)
+        return len(want)
+    return sorted(rels, key=pos)                        # stable: ties keep their default order
+
 def _parked_dirs() -> list:
-    return [f"{PD}/{n}" for n in TAGS.PARKED if _has_pages(f"{PD}/{n}")]
+    return [f"{PD}/{n}" for n in TAGS.PARKED if _has_pages(f"{PD}/{n}") and not _tab_hidden(f"{PD}/{n}")]
 
 def _extra_dirs() -> list:
     """top-level folders that are neither an area nor the projects dir -> after everything, alphabetical."""
     skip = set(TAGS.AREA_ORDER) | {"assets", "theme", PD.split("/")[0]}
-    return [d.name for d in sorted(p for p in STAGE.iterdir() if p.is_dir()) if d.name not in skip and _has_pages(d.name)]
+    return [d.name for d in sorted(p for p in STAGE.iterdir() if p.is_dir())
+            if d.name not in skip and _has_pages(d.name) and not _tab_hidden(d.name)]
 
 def gen_nav() -> list:
     nav: list = []
     for rel in _nav_top_dirs():
-        nav.append({_emoji(Path(rel).name) or Path(rel).name: _dir_nav(STAGE / rel)})
+        child = _dir_nav(STAGE / rel)
+        for src in _folded_into(rel):                   # `tab_fold`: another folder as a section of this tab
+            sub = _dir_nav(STAGE / src)
+            if sub:
+                child.append({Path(src).name: sub})
+        nav.append({_emoji(Path(rel).name) or Path(rel).name: child})
     parked = [{f"{_emoji(Path(r).name)} {Path(r).name}".strip(): _dir_nav(STAGE / r)} for r in _parked_dirs()]
     if parked:                                          # parked projects as sidebar sections of one tab
         nav.append({PARKED_LABEL: parked})

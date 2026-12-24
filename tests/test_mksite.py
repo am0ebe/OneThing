@@ -261,6 +261,36 @@ def test_home_nav_assets():
     parked = dict(nav[labels.index(PARKED)])[PARKED]
     check(list(parked[0])[0].endswith("bike"), "parked tab holds the parked project as a section")
     check("loose.md" not in json.dumps(nav), "loose file in the projects dir is not in the nav")
+    kc = mksite.kitconf
+    kc.TAB_ORDER, kc.TAB_HIDE = ["garden", "learn", "nope", "pr/zeta"], ["recipes", "pr/alpha", "ig", "bike"]
+    try:
+        l2 = [list(e)[0] for e in mksite.gen_nav()]
+        groups = [g["e"] for g in mksite._area_groups()]
+    finally:
+        kc.TAB_ORDER, kc.TAB_HIDE = [], []
+    check(l2 == ["📊", "🌱", "🎓", "zeta", "🏠", "🏋️", "✍️", "atlas", "sub"],
+          f"tab_order: listed tabs first in that order (name or path, unknown name ignored), the rest keep the default order · "
+          f"tab_hide: area-less folder, project, parked project gone from the tabs, an empty parked tab is dropped ({l2})")
+    check(groups == l2, "keyboard tab list = the visible tabs")
+    (mksite.STAGE / "map.md").write_text("# map\n")
+    (mksite.STAGE / "recipes" / "index.md").write_text("# made by a plugin\n")      # no source file -> leads its folder
+    kc.TAB_FOLD, kc.TAB_ORDER = {"blog": "garden", "recipes": "home", "nope": "home", "learn": "ghost"}, ["map.md", "nope.md"]
+    try:
+        n3 = mksite.gen_nav()
+        l3 = [list(e)[0] for e in n3]
+        garden, home = dict(n3[l3.index("🌱")])["🌱"], dict(n3[l3.index("🏠")])["🏠"]
+        meta3 = [list(e.values())[0] for e in dict(n3[0])["📊"]]
+    finally:
+        kc.TAB_FOLD, kc.TAB_ORDER = {}, []
+        (mksite.STAGE / "map.md").unlink(); (mksite.STAGE / "recipes" / "index.md").unlink()
+    check("✍️" not in l3 and "recipes" not in l3 and list(garden[-1])[0] == "blog" and list(home[-1])[0] == "recipes"
+          and "pr/blog/ref.md" in json.dumps(garden) and "🎓" not in l3,
+          f"tab_fold: a project and a plain folder become the last section of the named tab, their own tab is gone · "
+          f"unknown folder ignored · folded under a tab that does not exist = off the tabs, pages still built ({l3})")
+    check(list(home[-1].values())[0][0] == {"index": "recipes/index.md"},
+          "an index.md with no source file (a plugin wrote it) leads its folder; a hand-written one keeps its place after the todo")
+    check(meta3 == ["map.md", "board.md"], f"tab_order entries ending in .md sort the overview pages, unknown ones ignored ({meta3})")
+    check([list(e)[0] for e in mksite.gen_nav()] == labels, "no tab_order / tab_hide -> the default order, unchanged")
     area = dict(nav[labels.index("🏠")])["🏠"]
     check(list(area[0])[0] == "todo_home", "todo file first in an area (becomes the tab landing)")
 

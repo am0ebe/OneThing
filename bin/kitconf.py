@@ -47,7 +47,10 @@ DEFAULTS = {
     "editor_url": "",            # `e` key opens the source in an editor: url template with {path} {line} · "" = off
     "areas": {},                 # code -> {emoji, label} · order = tab order
     "projects": {},              # name -> {emoji, label, parked?}
-    "plugins": [],               # your own build hooks: python files, relative to the toml (bin/plugins.py)
+    "tab_order": [],             # tabs that come first, in this order (area code / project name) · rest = default order
+    "tab_hide": [],              # folders without a tab of their own (pages still built and searchable)
+    "tab_fold": {},              # folder -> tab it is shown under as a section, e.g. { tui = "notes-tool" }
+    "plugins": [],             # your own build hooks: python files, relative to the toml (bin/plugins.py)
     "cal": {},                   # calsync: url · user · password_file · calendar · route · days (password never here)
 }
 
@@ -116,6 +119,9 @@ PRIVATE_AREAS = set(CFG["private_areas"])
 HTML_PUBLISH = list(CFG["html_publish"])
 EDITOR_URL = str(CFG["editor_url"])
 CAL = dict(CFG["cal"] or {})                # calsync settings ([cal] table)
+TAB_ORDER = [str(x).strip("/") for x in CFG["tab_order"] or []]
+TAB_HIDE = [str(x).strip("/") for x in CFG["tab_hide"] or []]
+TAB_FOLD = {str(k).strip("/"): str(v).strip("/") for k, v in (CFG["tab_fold"] or {}).items()}
 PLUGINS = [(p if p.is_absolute() or not CONFIG_FILE else CONFIG_FILE.parent / p)   # as listed; $ONETHING_PLUGINS wins (plugins.paths)
            for p in (Path(str(x)).expanduser() for x in CFG["plugins"] or [])]
 

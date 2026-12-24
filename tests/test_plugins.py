@@ -64,7 +64,7 @@ def stage(ctx):
     ctx.log("3 pages")
 
 def tabs(ctx):
-    return [("📈 stats", "stats.md"), ("👻 ghost", "nope.md"), ("📈 again", "stats.md")]
+    return [("📈 stats", "stats.md"), ("👻 ghost", "nope.md"), ("📈 again", "stats.md"), ("☀️ my today", "today.md")]
 
 def assets(ctx):
     return [ctx.here / "stats.css", ctx.here / "stats.js", ctx.here / "notes.txt", ctx.here / "missing.css"]
@@ -183,6 +183,9 @@ def test_mksite_wiring():
     check({"📈 stats": "stats.md"} in meta and "ghost" not in json.dumps(meta, ensure_ascii=False)
           and json.dumps(meta, ensure_ascii=False).count("stats.md") == 1,
           f"tabs: the plugin page joins the overview tab · a tab without a staged page and a duplicate are dropped ({[list(m)[0] for m in meta]})")
+    check({"☀️ my today": "today.md"} in meta and [list(m.values())[0] for m in meta][0] == "today.md"
+          and "🎯 today" not in json.dumps(meta, ensure_ascii=False),
+          "tabs: naming a page the kit already lists replaces its label, the page keeps its place")
     check("raises.py: tabs() must return" in err.getvalue(), "tabs() of the wrong shape: named, ignored")
     adir = st / "assets" / "plugin"
     check(sorted(p.name for p in adir.iterdir()) == ["stats.css", "stats.js"], "assets: js + css copied to assets/plugin/, other files refused")
