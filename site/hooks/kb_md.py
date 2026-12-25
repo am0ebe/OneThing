@@ -369,10 +369,84 @@ def _dests(files) -> tuple:
     return _DESTS[1], _DESTS[2]
 
 
+# ── defang: a note is text, not a program ─────────────────────────────────────────────────────────────────
+# Markdown renders raw html as written, so `<img onerror=...>`, `<script>` or `[x](javascript:...)` in any note
+# (a pasted web clip, a synced file) would run on the site's own origin, where the edit token lives. Removed
+# from every rendered page: on*= handlers, script-scheme urls, srcdoc, <base>, and every <script> except data
+# blocks (type=...json) and a plain redirect one-liner. Code spans are already escaped and stay as typed.
+# A plugin that needs its own js ships a file through its `assets` hook.
+_TAG = re.compile(r"<([A-Za-z][^\s/>]*)((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>")
+_ATTR = re.compile(r"""([\s/]+)([^\s=>"'/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?""")   # `/` separates attributes too
+_URL_KEYS = {"href", "src", "action", "formaction", "xlink:href", "data", "poster", "background", "srcset", "ping",
+             "values", "to", "from"}                       # svg <animate|set attributeName=href to=javascript:...>
+_SCRIPT = re.compile(r"<script\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>(.*?)</script\s*>", re.S | re.I)
+_SCRIPT_OPEN = re.compile(r"<script\b(?:[^>\"']|\"[^\"]*\"|'[^']*')*>", re.I)
+_DATA_TYPE = re.compile(r"""\stype\s*=\s*["']?application/(?:ld\+)?json["']?(?=[\s>]|$)""", re.I)
+_SAFE_URL = r'"(?:https?://|\.{0,2}/|#)?[\w.~%/#=&?:@+-]*"'
+_OWN_JS = re.compile(r"location\.replace\(" + _SAFE_URL + r"(?:\s*\+\s*(?:location\.hash|"
+                     r'\(/\^#\(c=\)\?card-/\.test\(location\.hash\) \? location\.hash : "#v=cards"\)))?\);?')
+_BAD_SCHEME = re.compile(r"^(?:javascript|vbscript|livescript|data:text/html|data:image/svg|data:application/x)", re.I)
+
+
+def _bad_url(v: str) -> bool:
+    import html as _h
+    v = _h.unescape(v.strip("\"'"))                       # `java&#115;cript:` · tabs and newlines inside: the browser's rules
+    v = re.sub(r"[\x00-\x20\u00a0\u1680\u2000-\u200f\u2028\u2029\ufeff]+", "", v)
+    return bool(_BAD_SCHEME.match(v))
+
+
+def _defang_tag(m):
+    name, attrs = m.group(1), m.group(2)
+    if name.lower() == "base":
+        return ""
+    if "=" not in attrs:
+        return m.group(0)
+    out, hit, pos = [], False, 0
+    for a in _ATTR.finditer(attrs):                       # real attributes only: `title="x online=1"` stays as typed
+        out.append(attrs[pos:a.start()])
+        pos = a.end()
+        k, v = a.group(2).lower(), a.group(3)
+        if k.startswith("on") or k == "srcdoc":
+            hit = True
+            continue
+        if v is not None and k in _URL_KEYS and _bad_url(v):
+            hit = True
+            out.append(f'{a.group(1)}{a.group(2)}="#"')
+            continue
+        out.append(a.group(0))
+    if not hit:
+        return m.group(0)
+    return f"<{name}{''.join(out)}{attrs[pos:]}>"
+
+
+def _defang_script(m):
+    attrs, body = m.group(1), m.group(2)
+    if _DATA_TYPE.search(attrs):                          # a data block never runs
+        return m.group(0)
+    if not attrs.strip() and _OWN_JS.fullmatch(body.strip()):
+        return m.group(0)
+    return ""
+
+
+def _own_open(html: str, m) -> bool:
+    """An opening <script> that survived _SCRIPT is a kept redirect -> leave it; an unclosed one goes."""
+    end = html.lower().find("</script", m.end())
+    return end != -1 and bool(_OWN_JS.fullmatch(html[m.end():end].strip())) and m.group(0).lower() == "<script>"
+
+
+def defang(html: str) -> str:
+    if "<" not in html:
+        return html
+    if "<script" in html.lower():
+        html = _SCRIPT.sub(_defang_script, html)
+        html = _SCRIPT_OPEN.sub(lambda m: m.group(0) if _DATA_TYPE.search(m.group(0)) or _own_open(html, m) else "", html)
+    return _TAG.sub(_defang_tag, html)
+
+
 def on_page_content(html, page, config, files):
     html = stable_records(html, getattr(page, "toc", None))
     dests, names = _dests(files)
-    return off_links(html, page.file.dest_uri, dests, root_abs(), names)
+    return defang(off_links(html, page.file.dest_uri, dests, root_abs(), names))
 
 
 MERMAID_JS = "assets/vendor/mermaid-11.17.2.min.js"     # pinned npm tarball · a bump = a new file name here + in site/assets/vendor
