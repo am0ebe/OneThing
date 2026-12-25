@@ -35,7 +35,7 @@
   }
   function fromHash(sw) {
     var m = location.hash.match(new RegExp("^#" + key(sw) + "=([^&]+)"));
-    return m ? decodeURIComponent(m[1]) : null;
+    try { return m ? decodeURIComponent(m[1]) : null; } catch (e) { return null; }   // `#x=100%` threw: init died
   }
   function reveal(sw) {                                                // switch inside a hidden panel of another switch -> open the way down to it
     var p = sw.parentNode && sw.parentNode.closest && sw.parentNode.closest(".kb-sw-p");
@@ -158,6 +158,8 @@
     var e = new Date(d); e.setDate(e.getDate() + 6);
     return MON[d.getMonth()] + " w" + Math.ceil(d.getDate() / 7) + " · " + d.getDate() + "." + (d.getMonth() + 1) + "–" + e.getDate() + "." + (e.getMonth() + 1);
   }
+  // chart data (names from your own files) reaches innerHTML: escape it at every sink
+  function hx(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function nfmt(n) { n = +n || 0; var a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(1) + " M" : a >= 1e4 ? Math.round(n / 1e3) + " k" : (Math.round(n * 10) / 10).toLocaleString(); }
   function buckets(D, g) {
     var keys = Object.keys(D.days).sort(); if (!keys.length) return [];
@@ -191,7 +193,7 @@
     var max = Math.max.apply(null, bs.map(val).concat([1]));
     var W = L + bs.length * (bw + gap) + 6;
     var y = function (v) { return base - (base - top) * v / max; };
-    var s = ['<svg width="' + W + '" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + (D.title || "timeline") + '">',
+    var s = ['<svg width="' + W + '" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + hx(D.title || "timeline") + '">',
       '<line class="ax" x1="' + L + '" y1="' + base + '" x2="' + W + '" y2="' + base + '"/>',
       '<text x="' + (L - 4) + '" y="' + (top + 4) + '" text-anchor="end">' + nfmt(max) + "</text>",
       '<text x="' + (L - 4) + '" y="' + base + '" text-anchor="end">0</text>'];
@@ -234,7 +236,7 @@
       var sum = {}, all = 0;
       bs.forEach(function (b) { D.stack.keys.forEach(function (k) { sum[k] = (sum[k] || 0) + (b.st[k] || 0); all += b.st[k] || 0; }); });
       leg.innerHTML = D.stack.keys.map(function (k, j) {
-        return '<span><i class="s' + (j + 1) + '" style="background:var(--kb-cat-' + (j + 1) + ')"></i>' + k + " " + (all ? Math.round(100 * sum[k] / all) : 0) + "%</span>";
+        return '<span><i class="s' + (j + 1) + '" style="background:var(--kb-cat-' + (j + 1) + ')"></i>' + hx(k) + " " + (all ? Math.round(100 * sum[k] / all) : 0) + "%</span>";
       }).join("") + "<span>· share of all bars shown</span>";
     } else leg.innerHTML = nz ? "<span>avg " + nfmt(tot / bs.length) + " / " + { d: "day", w: "week", m: "month", y: "year" }[g] +
       ((D.metrics.filter(function (m) { return m.k === mk; })[0] || {}).agg === "avg" || D.agg === "avg" ? " (mean of entries)" : "") + " · dashed line</span>" : "";
@@ -246,11 +248,11 @@
     if (!b) { tip.hidden = true; return; }
     var g = el.querySelector('svg g[data-i="' + i + '"]'); if (g) g.classList.add("cur");
     var h = "<b>" + blabel(b.k, el.__g) + "</b>" + (el.__g !== "d" ? ' <span class="d">· ' + b.n + " days with data</span>" : "");
-    D.metrics.forEach(function (m) { h += '<div class="r"><span>' + m.l + "</span><span>" + nfmt(b.v[m.k]) + "</span></div>"; });
+    D.metrics.forEach(function (m) { h += '<div class="r"><span>' + hx(m.l) + "</span><span>" + nfmt(b.v[m.k]) + "</span></div>"; });
     if (D.stack) {
       var all = D.stack.keys.reduce(function (a, k) { return a + (b.st[k] || 0); }, 0);
-      if (all) h += '<div class="d">' + D.stack.l + ": " + D.stack.keys.filter(function (k) { return b.st[k]; }).map(function (k) {
-        return k + " " + Math.round(100 * b.st[k] / all) + "%"; }).join(" · ") + "</div>";
+      if (all) h += '<div class="d">' + hx(D.stack.l) + ": " + D.stack.keys.filter(function (k) { return b.st[k]; }).map(function (k) {
+        return hx(k) + " " + Math.round(100 * b.st[k] / all) + "%"; }).join(" · ") + "</div>";
     }
     if (b.x.length) h += '<div class="d">' + b.x.map(function (x) { return String(x).replace(/[&<>]/g, ""); }).join("<br>") + "</div>";
     tip.innerHTML = h; tip.hidden = false;
@@ -267,7 +269,7 @@
     var ms = D.metrics.map(function (m) { return [m.k, m.l]; }).concat(D.stack ? [[D.stack.k, D.stack.l]] : []);
     var grp = function (name, opts, cur) {
       return '<span class="g" data-g="' + name + '">' + opts.map(function (o) {
-        return '<button type="button" data-v="' + o[0] + '"' + (o[0] === cur ? ' class="on"' : "") + ">" + o[1] + "</button>"; }).join("") + "</span>";
+        return '<button type="button" data-v="' + hx(o[0]) + '"' + (o[0] === cur ? ' class="on"' : "") + ">" + hx(o[1]) + "</button>"; }).join("") + "</span>";
     };
     var ctl = document.createElement("div"); ctl.className = "kb-tl-ctl";
     ctl.innerHTML = grp("g", gran.map(function (x) { return [x, { d: "day", w: "week", m: "month", y: "year" }[x]]; }), el.__g) +

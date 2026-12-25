@@ -36,12 +36,14 @@ symlink anywhere on the way (same firewall as mksite's stage).
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
 import os
 import re
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -55,6 +57,7 @@ import kitconf  # noqa: E402
 PRUNE_DIRS = {"venv", ".venv", "env", "node_modules", "site-packages", "__pycache__",
               "wt",   # worktree lanes (<repo>/wt/<slug>) = full repo duplicates · = mksite.PRUNE_DIRS
               "intermediates"}   # build output = asset copies
+MAX_Q = 300                          # search query chars: nobody types more, and the call needs no token
 MAX_BODY = 4 * 1024 * 1024           # an md file bigger than this isn't hand-edited
 MAX_HITS = 200
 INBOXES = ("inbox.md",)              # /api/capture appends here (a shortlist, never an arbitrary path)
@@ -115,8 +118,9 @@ def repo_ignored(repo: str) -> set[str]:
         r = subprocess.run(["git", "-C", repo, "ls-files", "-z", "-oi", "--exclude-standard", "--directory"],
                            capture_output=True, timeout=10)
         if r.returncode == 0:
+            # ignored dirs + single ignored md files (a `NOTES.local.md` is local-only by its repo's own rule)
             out = {os.path.join(repo, p.decode(errors="replace").rstrip("/"))
-                   for p in r.stdout.split(b"\0") if p.endswith(b"/")}
+                   for p in r.stdout.split(b"\0") if p.endswith((b"/", b".md"))}
     except (OSError, subprocess.SubprocessError):
         pass
     _IGN[repo] = (time.monotonic(), gi, out)
@@ -142,7 +146,7 @@ def walk_md(root: Path):
                          and not git_ignored_dir(cur, d, ign) and not linked_worktree(os.path.join(cur, d)))
         for f in sorted(files):
             if (f.endswith(".md") and ".sync-conflict-" not in f       # = mksite.is_conflict
-                    and not os.path.islink(os.path.join(cur, f))):
+                    and not os.path.islink(os.path.join(cur, f)) and os.path.join(cur, f) not in ign):
                 yield os.path.relpath(os.path.join(cur, f), root)
 
 
@@ -180,13 +184,26 @@ def mtime_ns(p: Path) -> str:
 
 
 def write_atomic(p: Path, text: str) -> None:
-    tmp = p.with_name(f".{p.name}.kbsave~")
-    tmp.write_text(text, encoding="utf-8")
+    """Temp file in the same folder, then rename. mkstemp = a new 0600 file opened O_EXCL (a fixed temp name
+    followed a planted symlink, and the text sat world-readable for a moment) · fsync before the swap, so a
+    power cut can't leave an empty md."""
+    fd, tmp = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".kbsave~", dir=p.parent)
     try:
-        os.chmod(tmp, p.stat().st_mode & 0o777)
-    except OSError:
-        pass
-    os.replace(tmp, p)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            try:
+                os.fchmod(f.fileno(), p.stat().st_mode & 0o777)
+            except OSError:
+                os.fchmod(f.fileno(), 0o644)            # new file (the inbox) = the usual md mode
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 # ── full-text grep (source md, cached by mtime) ─────────────────────────────
@@ -347,7 +364,11 @@ def is_own_addr(ip: str) -> bool:
     """ip = one of this host's addresses? bind() succeeds only for a local addr -> follows address
     changes, no `hostname -I` parsing. Container peers (172.x) are not own -> False."""
     ip = ip.removeprefix("::ffff:")
-    fam = socket.AF_INET6 if ":" in ip else socket.AF_INET
+    try:
+        ipaddress.ip_address(ip.split("%")[0])          # a NAME would be resolved by bind(): any name pointed
+    except ValueError:                                  # at this machine passed as "own" (DNS rebinding)
+        return False
+    fam =socket.AF_INET6 if ":" in ip else socket.AF_INET
     try:
         with socket.socket(fam, socket.SOCK_DGRAM) as s:
             s.bind((ip, 0))
@@ -402,6 +423,7 @@ class App:
         self.site, self.root, self.token_file, self.inboxes = site, root, token_file, inboxes
         self.grep = Grep(root)
         self.builder = Builder(root, rebuild_cmd, poll=poll)
+        self.busy = threading.BoundedSemaphore(4)       # searches at once (each one walks the whole tree)
         self.wlock = threading.Lock()   # ThreadingHTTPServer -> serialize our own md writes
         self.journal = kbitems.Journal(token_file.with_name("kbserve_ops.jsonl"))
 
@@ -417,6 +439,8 @@ def make_handler(app: App):
         def __init__(self, *a, **kw):
             super().__init__(*a, directory=str(app.site), **kw)
 
+        timeout = 30                         # an idle or half-sent request no longer pins a thread forever
+
         def log_message(self, fmt, *args):   # static GETs = noise; api calls logged explicitly
             pass
 
@@ -425,6 +449,9 @@ def make_handler(app: App):
             # no .path on a request that never parsed (eg https/TLS sent to this plain-http port)
             if getattr(self, "path", "").split("?")[0].endswith((".html", "/", ".js", ".css")):
                 self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")     # no type sniffing · no framing by another
+            self.send_header("X-Frame-Options", "SAMEORIGIN")         # site (a hidden click on a checkbox) · no
+            self.send_header("Referrer-Policy", "same-origin")        # note path in the Referer of an outside link
             super().end_headers()
 
         # ── helpers
@@ -447,6 +474,14 @@ def make_handler(app: App):
             if any(h in self.headers for h in ("X-Forwarded-For", "Forwarded")):
                 return False
             return is_own_addr(self.client_address[0])
+
+        def _own_origin(self) -> bool:
+            """The token goes only to our own pages: a cross-site fetch says so (Sec-Fetch-Site · Origin) and
+            gets no token in the answer, even though the browser would block the read anyway."""
+            if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+                return False
+            o = self.headers.get("Origin", "")
+            return not o or host_ok(urlsplit(o).netloc)
 
         def _body(self):
             try:
@@ -507,13 +542,20 @@ def make_handler(app: App):
             if u.path == "/api/ping":
                 tok = app.token()
                 j = {"ok": 1, "edit": bool(tok), "build": b.build, "building": b.building, "rag": False}
-                if tok and host_ok(self.headers.get("Host", "")) and self._same_box():
+                if tok and host_ok(self.headers.get("Host", "")) and self._own_origin() and self._same_box():
                     j["token"] = tok    # browser storage wiped -> re-hand it, no paste needed
                 return self._json(200, j)
             if u.path == "/api/status":
                 return self._json(200, {"build": b.build, "building": b.building, "rc": b.rc})
+            if u.path in ("/api/grep", "/api/rag") and len(q.get("q", "")) > MAX_Q:
+                return self._json(400, {"err": f"query too long (max {MAX_Q})"})
             if u.path == "/api/grep":
-                return self._json(200, {"hits": app.grep.search(q.get("q", ""), under=q.get("under", ""))})
+                if not app.busy.acquire(timeout=20):    # a flood of searches starved the pages and the watcher
+                    return self._json(503, {"err": "busy"})
+                try:
+                    return self._json(200, {"hits": app.grep.search(q.get("q", ""), under=q.get("under", ""))})
+                finally:
+                    app.busy.release()
             if u.path == "/api/rag":
                 return self._json(503, {"err": "no meaning search in this kit"})
             if u.path == "/api/src":
@@ -550,6 +592,8 @@ def make_handler(app: App):
                 rec0 = app.journal.get(str(d.get("id", "")))
                 if not rec0:
                     return self._json(404, {"err": "no such write in the journal"})
+                if rec0.get("op") == "undo":            # its record holds no lines: a no-op that still said "undone"
+                    return self._json(409, {"err": "that is an undo itself (edit the line instead)"})
                 if app.journal.undone(rec0["id"]):
                     return self._json(409, {"err": "already undone"})
             rel = rec0["p"] if rec0 else d.get("p", "")
@@ -617,6 +661,8 @@ def make_handler(app: App):
                 if not p:
                     return self._json(404, {"err": "not an editable md"})
                 text = d["text"] if d["text"].endswith("\n") or not d["text"] else d["text"] + "\n"
+                if not text.strip() and p.stat().st_size and not d.get("force"):   # one call wiped a note, no undo
+                    return self._json(400, {"err": "empty text would wipe the file (send force:true to mean it)"})
                 with app.wlock:                        # check + write under one lock: an item patch between the two was overwritten
                     if str(d.get("mtime", "")) != mtime_ns(p):      # changed under us
                         return self._json(409, {"err": "changed on disk", "mtime": mtime_ns(p),
@@ -653,6 +699,7 @@ def serve(site: Path, root: Path, token_file: Path, addr: str, rebuild_cmd: list
     host, _, port = addr.partition(":")
     app = App(site, root, token_file, rebuild_cmd)
     app.builder.start()
+    ThreadingHTTPServer.request_queue_size = 64         # default 5: a handful of slow clients filled the backlog
     srv = ThreadingHTTPServer((host or "127.0.0.1", int(port or kitconf.PORT)), make_handler(app))
     srv.daemon_threads = True
     log(f"kbserve http://{host or '127.0.0.1'}:{port or kitconf.PORT}  <-  {site}  ·  edit "

@@ -154,6 +154,49 @@ def main():
     st, j = req(base, "/api/rag?q=anything")
     check(st == 503, "rag: not part of the kit -> 503")
 
+    print("\n[hardening]")
+    check(not any(kbserve.is_own_addr(h) for h in ("localhost", "evil.local", "mybox", "", "127.0.0.1.nip.io")),
+          "own addr: a name is never resolved (bind('localhost') succeeds, so a rebinding name passed as own)")
+    for hd, why in (({"Origin": "http://evil.example"}, "foreign Origin"), ({"Sec-Fetch-Site": "cross-site"}, "Sec-Fetch-Site cross-site"),
+                    ({"Sec-Fetch-Site": "same-site"}, "Sec-Fetch-Site same-site")):
+        st, j = req(base, "/api/ping", headers=hd)
+        check(st == 200 and "token" not in j, f"ping: {why} -> no token")
+    st, j = req(base, "/api/ping", headers={"Origin": base, "Sec-Fetch-Site": "same-origin"})
+    check(j.get("token") == "s3cret", "ping: own Origin + same-origin -> token (same machine)")
+    r0 = urllib.request.urlopen(base + "/index.html", timeout=5)
+    check(r0.headers.get("X-Content-Type-Options") == "nosniff" and r0.headers.get("X-Frame-Options") == "SAMEORIGIN"
+          and r0.headers.get("Referrer-Policy") == "same-origin", "pages: nosniff · no foreign framing · no path in the Referer")
+    st, j = req(base, "/api/grep?q=" + "a" * (kbserve.MAX_Q + 1))
+    check(st == 400, f"grep: q > {kbserve.MAX_Q} chars -> 400")
+    for _ in range(4):
+        app.busy.acquire()
+    acq0 = app.busy.acquire
+    app.busy.acquire = lambda timeout=None: acq0(timeout=0.05)
+    st, j = req(base, "/api/grep?q=rag%20pipe")
+    check(st == 503, "grep: 4 already running -> 503 busy, not a 5th walk of the tree")
+    del app.busy.acquire
+    for _ in range(4):
+        app.busy.release()
+    st, j = req(base, "/api/grep?q=rag%20pipe")
+    check(st == 200 and j["hits"], "grep: slots free again -> 200")
+    hto = kbserve.make_handler(app).timeout
+    check(bool(hto) and hto <= 60, "handler has a socket timeout (an idle client no longer pins a thread)")
+    wp = go / "home" / "wipe.md"; wp.write_text("# keep me\n"); os.chmod(wp, 0o600)
+    mt = kbserve.mtime_ns(wp)
+    for empty in ("", "\n", "  \n\n"):
+        st, j = req(base, "/api/save", {"p": "home/wipe.md", "text": empty, "mtime": mt}, token="s3cret")
+        check(st == 400 and wp.read_text() == "# keep me\n", f"save: {empty!r} on a non-empty md -> 400, untouched")
+    planted = go / "home" / ".wipe.md.kbsave~"; os.symlink(outside / "secret.md", planted)   # the old fixed temp name, as a trap
+    st, j = req(base, "/api/save", {"p": "home/wipe.md", "text": "# kept\n", "mtime": mt}, token="s3cret")
+    check(st == 200 and wp.read_text() == "# kept\n" and (outside / "secret.md").read_text() == "PII rag pipe\n",
+          "save: a planted temp-name symlink is not followed (outside file untouched)")
+    check(wp.stat().st_mode & 0o777 == 0o600, "save: keeps the file's mode (0600 stays 0600)")
+    planted.unlink()
+    check(not [x for x in (go / "home").glob(".*kbsave~")], "save: no temp file left")
+    st, j = req(base, "/api/save", {"p": "home/wipe.md", "text": "", "mtime": kbserve.mtime_ns(wp), "force": True}, token="s3cret")
+    check(st == 200 and wp.read_text() == "", "save: force:true = empty on purpose")
+    wp.unlink()
+
     print("\n[path firewall]")
     for bad in ["home/link.md", "home/linked/secret.md", "../outside/secret.md", "/etc/passwd", ".conf/week.md",
                 "home/venv/x.md", "home/notes_home.txt", "home/missing.md", "home/../../outside/secret.md"]:

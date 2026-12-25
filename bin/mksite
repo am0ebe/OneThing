@@ -273,7 +273,7 @@ def stage() -> tuple[list, list]:
             suf = src.suffix.lower()
             dst = STAGE / rel
             if suf == ".md":
-                if root in ign_md:               # build / test / log output = duplicate noise
+                if root in ign_md or str(src) in ign:   # build / test / log output = duplicate noise · one ignored md
                     continue
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dst)
@@ -955,8 +955,43 @@ def venv_ok(venv: Path | None = None) -> bool:
         return False
 
 
+def lock_sha() -> str:
+    import hashlib
+    try:
+        return hashlib.sha256(REQ.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def sync_lock() -> bool:
+    """A healthy venv still follows the lock: when requirements.lock changed since the last install (a
+    security bump in a new release), run `pip install -r` once and leave a stamp in the venv. pip fails
+    (no network) -> warn and build with the venv as it is; the next build tries again."""
+    sha, stamp = lock_sha(), VENV / ".lock.sha256"
+    try:
+        if not sha or stamp.read_text().strip() == sha:
+            return True
+    except OSError:
+        pass
+    info(dim("  venv differs from requirements.lock -> pip install -r (once per lock change) ..."))
+    try:
+        r = subprocess.run([str(VENV / "bin" / "pip"), "install", "-q", "-r", str(REQ)],
+                           capture_output=True, text=True, timeout=600)
+        rc, err = r.returncode, (r.stderr or "").strip().splitlines()[-1:] or [""]
+    except (OSError, subprocess.SubprocessError) as e:
+        rc, err = 1, [f"{type(e).__name__}"]
+    if rc != 0:
+        info(yellow(f"  venv not synced to the lock (pip exit {rc}: {err[0][:120]}) -> building with the old "
+                    f"packages · fix: {VENV}/bin/pip install -r {REQ}"))
+        return False
+    stamp.write_text(sha + "\n")
+    info(green("  venv = requirements.lock"))
+    return True
+
+
 def ensure_venv():
     if venv_ok():
+        sync_lock()
         return
     if VENV.exists() or VENV.is_symlink():               # broken: move it aside, never delete
         aside = VENV.with_name(f"{VENV.name}.broken-{time.strftime('%y%m%d-%H%M%S')}")
@@ -968,6 +1003,10 @@ def ensure_venv():
     subprocess.run([str(pip), "install", "-q", "--upgrade", "pip"], check=True)
     if REQ.exists():
         subprocess.run([str(pip), "install", "-q", "-r", str(REQ)], check=True)
+        try:
+            (VENV / ".lock.sha256").write_text(lock_sha() + "\n")
+        except OSError:
+            pass                                             # no stamp = one more (no-op) pip run next build
     else:
         subprocess.run([str(pip), "install", "-q", "mkdocs", "mkdocs-material"], check=True)
 
@@ -1406,8 +1445,9 @@ def edit_token() -> int:
     import secrets
     TOKEN.parent.mkdir(parents=True, exist_ok=True)
     if not TOKEN.exists():
-        TOKEN.write_text(secrets.token_urlsafe(9) + "\n")
-        TOKEN.chmod(0o600)
+        fd = os.open(TOKEN, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)   # born private (was 0644 until the chmod)
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_urlsafe(18) + "\n")
         print(green(f"created {TOKEN}"))
     tok = TOKEN.read_text().strip()
     print(f"  token: {bold(tok)}   (delete {TOKEN} -> edit API off)")

@@ -142,8 +142,8 @@ def make_fixture():
     (ig / "out" / "sub").mkdir(parents=True); (ig / "kid").mkdir()
     subprocess.run(["git", "init", "-q", str(ig)], check=True)
     subprocess.run(["git", "init", "-q", str(ig / "kid")], check=True)   # ignored dir that is its own repo -> kept
-    (ig / ".gitignore").write_text("out/\nkid/\n")
-    (ig / "notes.md").write_text("# ig\n")
+    (ig / ".gitignore").write_text("out/\nkid/\nNOTES.local.md\n")
+    (ig / "notes.md").write_text("# ig\n"); (ig / "NOTES.local.md").write_text("# local only\n")
     (ig / "out" / "x.md").write_text("# test output\n"); (ig / "out" / "sub" / "y.md").write_text("# deeper\n")
     (ig / "out" / "p.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     (ig / "kid" / "k.md").write_text("# own repo\n")
@@ -230,6 +230,8 @@ def test_stage_privacy():
         walked = set(_ks.walk_md(SRC))
         check("pr/ig/notes.md" in walked and not any(x.startswith("pr/ig/out/") for x in walked),
               "kbserve.walk_md (search / edit scope) skips git-ignored dirs too")
+        check("pr/ig/NOTES.local.md" not in staged and "pr/ig/NOTES.local.md" not in walked,
+              "one git-ignored md (NOTES.local.md) = not staged, not searched (it was published)")
         check(not any(x.startswith("lane/") for x in staged) and not any(x.startswith("lane/") for x in walked)
               and "sub/subm/s.md" in staged and "sub/subm/s.md" in walked,
               "git worktree: not staged, not searched · submodule still is")
@@ -478,6 +480,32 @@ def test_venv():
         check(len(aside) == 1 and (aside[0] / "bin" / "mkdocs").exists() and not bad.exists(),
               "broken venv moved aside whole, not deleted")
         check(bool(calls) and calls[0][1:] == ["-m", "venv", str(bad)], "rebuilt with `python -m venv`")
+        # a healthy venv follows requirements.lock (a security bump in the repo must reach the venv)
+        lock = tmp / "requirements.lock"; lock.write_text("pymdown-extensions==11.0.1\n")
+        pips, rc = [], [1]
+        def fake_run(cmd, **k):
+            if "install" in cmd:
+                pips.append(cmd)
+                return subprocess.CompletedProcess(cmd, rc[0], "", "ERROR: no network\n")
+            return real_run(cmd, **k)
+        real_req = mksite.REQ
+        mksite.VENV, mksite.REQ, mksite.subprocess.run = good, lock, fake_run
+        try:
+            mksite.ensure_venv()
+            check(len(pips) == 1 and not (good / ".lock.sha256").exists(), "pip fails (no network) -> no stamp, the build goes on")
+            mksite.ensure_venv()
+            check(len(pips) == 2, "... and the next build tries again")
+            rc[0] = 0
+            mksite.ensure_venv()
+            check(len(pips) == 3 and pips[-1][-2:] == ["-r", str(lock)] and (good / ".lock.sha256").read_text().strip() == mksite.lock_sha(),
+                  "healthy venv + changed lock -> pip install -r once, stamp = lock hash")
+            mksite.ensure_venv()
+            check(len(pips) == 3, "same lock -> no pip call")
+            lock.write_text("pymdown-extensions==11.0.2\n")
+            mksite.ensure_venv()
+            check(len(pips) == 4, "next bump -> synced again")
+        finally:
+            mksite.VENV, mksite.REQ, mksite.subprocess.run = real_venv, real_req, real_run
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

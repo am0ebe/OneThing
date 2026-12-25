@@ -181,5 +181,21 @@ ok(tl.querySelector(".kb-tl-tip").hidden, "click outside hides the overlay");
   ok(w.location.hash === "#v=a", "loaded twice -> patched once, still keeps");
 }
 
+console.log("[📈 hostile names are not html]");
+{
+  const X = { title: 't" id="ttl" x="', metrics: [{ k: "n", l: "n<i id=m1>" }],
+    stack: { k: "m", l: "by <b id=sl>M", keys: ["<img src=x onerror=1>", "opus"] }, agg: "sum", gran: ["d", "w"], dflt: "d",
+    days: { "2026-11-02": { n: 2, m: { "<img src=x onerror=1>": 3, opus: 1 } } } };
+  const xd = new jsdom.JSDOM(`<body><div class="kb-tl"><script type="application/json" class="kb-tl-data">${JSON.stringify(X).replace(/</g, "\\u003c")}</script></div></body>`,
+    { runScripts: "outside-only", url: "http://kb.test/dash.html" });
+  xd.window.eval(SRC); xd.window.KBV.init();
+  const xw = xd.window, x = xw.document.querySelector(".kb-tl");
+  click(xw, x.querySelector('.kb-tl-ctl [data-g="m"] [data-v="m"]'));
+  x.querySelector('svg g[data-i="0"]').dispatchEvent(new xw.MouseEvent("mousemove", { bubbles: true }));
+  ok(!x.querySelector("img, #m1, #sl, #ttl"), "series / metric / title strings with html -> no element built from them (legend · controls · tip · aria-label)");
+  ok(/<img src=x onerror=1> 75%/.test(x.querySelector(".kb-tl-leg").textContent) && x.querySelector("svg").getAttribute("aria-label") === X.title,
+     "... and shown as typed");
+}
+
 console.log(`\n${fail ? "❌" : "✔️"} ${pass} pass · ${fail} fail`);
 process.exit(fail ? 1 : 0);

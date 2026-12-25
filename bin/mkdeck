@@ -65,7 +65,8 @@ def main():
         print(md if stdout else tw + f"\n\n-> {KB_URL}/board.html#v=needs")
         return
     if "-h" in a or "--help" in a:
-        sys.exit(__doc__)
+        print(__doc__)                                  # asked for help = exit 0 on stdout
+        return
     page = render_dash(root) + "\n"
     out = _arg(a, "-o", "--out")
     if out:

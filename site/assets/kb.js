@@ -897,7 +897,7 @@
     var art = article(), seen = {}, list = [];
     if (art) Array.prototype.forEach.call(art.querySelectorAll("a[href]"), function (a) {
       var h = a.getAttribute("href");
-      if (!h || h[0] === "#" || seen[a.href] || a.classList.contains("headerlink")) return;
+      if (!h || h[0] === "#" || seen[a.href] || a.classList.contains("headerlink") || /^\s*(javascript|data|vbscript):/i.test(h)) return;
       seen[a.href] = 1;
       var ext = /^[a-z]+:/i.test(h);
       list.push({ u: "", href: a.href, t: a.textContent.trim() || h, e: ext ? "🔗" : "📄", p: ext ? a.hostname : h.replace(/\.html(#.*)?$/, "") });
@@ -1220,7 +1220,14 @@
   /* ── global keys ───────────────────────────────────────────────────────────*/
   var BUILTIN = {};                                 // built-ins shadow filter keys
   ("< . / f F * A o O ` ArrowLeft ArrowRight [ ] { } + = - _ g ; p l j L n s e E X t d a v z ? h k Escape").split(" ").forEach(function (k) { BUILTIN[k] = 1; });
-  function typing(el) { return el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable); }
+  // a ticked checkbox keeps focus: every page key was swallowed as "typing". Only text-like inputs count.
+  var NOTEXT = /^(checkbox|radio|button|submit|reset|range|file|image|color)$/i;
+  function typing(el) {
+    if (!el) return false;
+    if (el.tagName === "INPUT") return !NOTEXT.test(el.type || "");
+    return /^(TEXTAREA|SELECT)$/.test(el.tagName) || !!el.isContentEditable;
+  }
+  function safeDec(s) { try { return decodeURIComponent(s); } catch (x) { return s; } }   // `#100%` threw URIError: init() died half-wired
   // ^/ -> "page" · ^? (= ^⇧/) -> "area" · e.key first (other layouts: ^⇧7 = "/") · US fallback: the Slash key + shift
   function slashScope(e) {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return "";
@@ -1233,7 +1240,10 @@
   window.addEventListener("keydown", function (e) {
     if (hov && hov.classList.contains("open")) { helpKey(e); return; }
     if (shov && shov.classList.contains("open")) { shareKey(e); return; }
-    if (ov && ov.classList.contains("open")) return;  // palette runs its own handlers
+    if (ov && ov.classList.contains("open")) {        // palette runs its own handlers · Esc works wherever focus went
+      if (e.key === "Escape" && e.target !== input) { e.preventDefault(); close(); }
+      return;
+    }
     if (document.documentElement.classList.contains("kb-modal")) return;   // editor / capture own the keys
     if (document.documentElement.classList.contains("kb-keys") && /^(Escape|ArrowLeft|ArrowRight)$/.test(e.key)) return;   // an open widget panel (🗺️ map) owns Esc + ← →
     if (e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target) &&   // C-[ / C-] -> 5 areas (code = non-US layouts)
@@ -1605,7 +1615,7 @@
   /* ── jump flash: TOC / anchor link -> the target passage glows briefly ─────────────
      heading -> flash it + its section (siblings until the next heading of same/higher level, max 8) */
   function flashTarget(id) {
-    var el = id && document.getElementById(decodeURIComponent(id));
+    var el = id && document.getElementById(safeDec(id));
     if (!el) return;
     var els = [el], m = /^H([1-6])$/.exec(el.tagName);
     if (m) {
@@ -1632,7 +1642,7 @@
 
   /* ── 🃏 cards: h2 + details.kb-card = 1 card · tap the name = open/close · jump (icon row · TOC · hash) = open */
   function cardOf(h) { var d = h && h.nextElementSibling; return d && d.matches && d.matches("details.kb-card") ? d : null; }
-  function openCard(id) { var d = id && cardOf(document.getElementById(decodeURIComponent(id))); if (d) d.open = true; }
+  function openCard(id) { var d = id && cardOf(document.getElementById(safeDec(id))); if (d) d.open = true; }
   function evalCards() {
     if (!document.querySelector("details.kb-card")) return;
     window.addEventListener("hashchange", function () { openCard(location.hash.slice(1)); });

@@ -272,6 +272,8 @@ def main():
         check(st == 200 and (root / NP).read_text() == "- a note edited\n", "edit on any md -> 200")
         st, j = req(base, "/api/item", {"op": "undo", "id": j["id"]})
         check(st == 200 and (root / NP).read_text() == "- a note item\n", "undo on any md -> byte-identical")
+        st, j2 = req(base, "/api/item", {"op": "undo", "id": j.get("id", "")})
+        check(j.get("id") and st == 409 and (root / NP).read_text() == "- a note item\n", f"undo of an undo -> 409, file untouched (was a silent 200) ({st})")
         st, j = req(base, "/api/item", {"p": "pr/garden/x.txt", "k": kd, "op": "edit", "text": "x"})
         check(st == 404, "not an md -> 404")
         DP = "pr/garden/doc.md"

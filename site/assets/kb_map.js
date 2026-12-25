@@ -622,7 +622,9 @@
       try { history.replaceState(null, "", v ? "#map=" + encodeURIComponent(v) : location.pathname + location.search); } catch (e) { /* file:// may refuse */ }
     }
     function fromHash() {
-      var m = /^#map=([^,]*)(?:,(\w))?/.exec(decodeURIComponent(location.hash || ""));
+      var hsh = location.hash || "";
+      try { hsh = decodeURIComponent(hsh); } catch (x) { /* `#map=100%`: use it raw */ }
+      var m = /^#map=([^,]*)(?:,(\w))?/.exec(hsh);
       if (!m) return;
       if (m[2] && tot[m[2]] != null) setLens(m[2]);
       if (m[1] && byId[m[1]]) open(m[1]);

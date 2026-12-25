@@ -65,14 +65,22 @@ STRIP = ("‼️", "🔥", "⏰", "⭐", "⏳", "💬", "🔵", "📆", FROZEN, 
 
 # ── todo side ───────────────────────────────────────────────────────────────
 def resolve(mmdd: str, today: dt.date) -> dt.date | None:
-    """@MMDD -> this year, or next year when it lies more than a month back · @YYMMDD = as written."""
+    """@MMDD -> the first year (last, this, next ...) whose date is not more than a month back · @YYMMDD = as
+    written. Last year first: on Jan 5, `@1228` is last week, not eleven months ahead. `@0229` -> the next leap day."""
     try:
         if len(mmdd) == 6:
             return dt.date(2000 + int(mmdd[:2]), int(mmdd[2:4]), int(mmdd[4:]))
-        d = dt.date(today.year, int(mmdd[:2]), int(mmdd[2:]))
+        mm, dd = int(mmdd[:2]), int(mmdd[2:])
     except ValueError:
         return None
-    return d.replace(year=d.year + 1) if d < today - PAST_GRACE else d
+    for y in range(today.year - 1, today.year + 5):
+        try:
+            d = dt.date(y, mm, dd)
+        except ValueError:
+            continue                                    # Feb 29 in a non-leap year
+        if d >= today - PAST_GRACE:
+            return d
+    return None
 
 
 def norm(s: str) -> str:

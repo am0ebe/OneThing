@@ -118,6 +118,12 @@ ck("local: ❄️ = frozen · not-📆, done and private lines out", len(fro) ==
 ck("dates: @MMDD rolls to next year only when > a month back · @YYMMDD as written",
    C.resolve("1203", TODAY) == dt.date(2026, 12, 3) and C.resolve("0105", TODAY) == dt.date(2027, 1, 5)
    and C.resolve("1101", TODAY) == dt.date(2026, 11, 1) and C.resolve("261215", TODAY) == dt.date(2026, 12, 15))
+JAN5 = dt.date(2027, 1, 5)
+ck("a year-less date keeps its month of grace across new year (Jan 5: @1228 = last week, not Dec next)",
+   C.resolve("1228", JAN5) == dt.date(2026, 12, 28) and C.resolve("1201", JAN5) == dt.date(2027, 12, 1)
+   and C.resolve("0103", JAN5) == dt.date(2027, 1, 3))
+ck("@0229 -> the next leap day (was dropped in a non-leap year) · @0230 = no date",
+   C.resolve("0229", JAN5) == dt.date(2028, 2, 29) and C.resolve("0230", JAN5) is None and C.resolve("1301", JAN5) is None)
 ck("date tag: @MMDD only when it reads back as the same day, else @YYMMDD",
    C.date_tag(dt.date(2026, 12, 5), TODAY) == "@1205" and C.date_tag(dt.date(2027, 6, 1), TODAY) == "@0601"
    and C.date_tag(dt.date(2028, 1, 5), TODAY) == "@280105" and C.date_tag(dt.date(2026, 12, 5), TODAY, True) == "@261205")

@@ -188,6 +188,32 @@ let typed = new hm.KeyboardEvent("keydown", { key: "n", cancelable: true, bubble
 Object.defineProperty(typed, "target", { value: probe });
 hm.document.dispatchEvent(typed);
 ok(!typed.defaultPrevented, "nav suppressed while typing in a field");
+// a ticked checkbox keeps focus: every page key was swallowed as "typing"
+{
+  const w = makeDom("http://localhost/health/todo_health.html", "../");
+  const box = w.document.createElement("input"); box.type = "checkbox"; w.document.body.appendChild(box);
+  const k = new w.KeyboardEvent("keydown", { key: "/", cancelable: true, bubbles: true });
+  Object.defineProperty(k, "target", { value: box });
+  w.document.dispatchEvent(k);
+  const pov = w.document.getElementById("kbp-overlay");
+  ok(k.defaultPrevented && pov && pov.classList.contains("open"), "focus on a checkbox (just ticked) is not typing: `/` still opens the palette");
+  // ... and Esc closes the palette wherever focus went (was: only on its input)
+  const e2 = new w.KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true });
+  Object.defineProperty(e2, "target", { value: w.document.body });
+  w.document.dispatchEvent(e2);
+  ok(!pov.classList.contains("open"), "palette: Esc with focus outside the input -> closed");
+  const txt = w.document.createElement("input"); txt.type = "text"; w.document.body.appendChild(txt);
+  const k2 = new w.KeyboardEvent("keydown", { key: "/", cancelable: true, bubbles: true });
+  Object.defineProperty(k2, "target", { value: txt });
+  w.document.dispatchEvent(k2);
+  ok(!k2.defaultPrevented && !pov.classList.contains("open"), "a text input still counts as typing");
+}
+// a malformed % in the hash threw URIError: init() died half-wired (no button, no search)
+for (const bad of ["#100%", "#%E0%A4%A"]) {
+  let threw = null, w = null;
+  try { w = makeDom("http://localhost/health/todo_health.html" + bad, "../"); } catch (e) { threw = e; }
+  ok(!threw && w && w.document.querySelector("#kb-fab"), `hash ${bad} -> init survives (button wired)`);
+}
 
 // ── 3. help (h / k, dismiss-on-any-key) · edit · home controls ────────────────
 console.log("\n[help · dismiss · edit]");

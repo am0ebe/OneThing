@@ -356,6 +356,9 @@
     markTo(); cap.classList.add("open"); modal(true); cta.focus();
   }
   function closeCapture() { cap.classList.remove("open"); modal(false); cta.blur(); }
+  document.addEventListener("keydown", function (e) {          // Esc closes it wherever focus went (was: only in the textarea)
+    if (e.key === "Escape" && cap && cap.classList.contains("open") && e.target !== cta) { e.preventDefault(); closeCapture(); }
+  });
   function sendCapture() {
     var t = cta.value.trim(); if (!t) { closeCapture(); return; }
     if (capBusy) return;                           // ctrl+Enter twice or a double tap wrote the bullet twice
@@ -719,7 +722,7 @@
   document.addEventListener("keydown", function (e) {             // ctrl+z = undo the last bullet change (same as the map)
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.key || "").toLowerCase() !== "z") return;
     var t = e.target, tag = t && t.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || (t && t.isContentEditable) || document.documentElement.classList.contains("kb-modal")) return;
+    if ((tag === "INPUT" && !/^(checkbox|radio|button)$/i.test(t.type || "")) || tag === "TEXTAREA" || (t && t.isContentEditable) || document.documentElement.classList.contains("kb-modal")) return;   // a ticked checkbox keeps focus: not typing
     if (/(^|\/)map\.html$/.test(KB.REL) || !editable()) return;   // the map has its own undo stack
     if (itemUndo()) e.preventDefault();
   });
@@ -785,7 +788,8 @@
     var u, r;
     try { u = new URL(href); r = new URL(root); } catch (x) { return ""; }
     if (u.protocol !== r.protocol || u.host !== r.host || u.pathname.indexOf(r.pathname) !== 0) return "";
-    var p = decodeURIComponent(u.pathname.slice(r.pathname.length));
+    var p = u.pathname.slice(r.pathname.length);
+    try { p = decodeURIComponent(p); } catch (x) { return ""; }     // `a%.html` threw after preventDefault: no menu at all
     if (!p || /\/$/.test(p)) p += "index.html";
     return /\.html$/.test(p) ? p : "";
   }
