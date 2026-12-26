@@ -272,6 +272,7 @@
       }
       dset("kb_draft:" + cur.p, null);
       ed.classList.remove("dirty");
+      undoable(j, "✎ " + cur.p.split("/").pop());
       status("saved ✔ · rebuilding…", "ok");
       waitRebuild(j.build);
     }).catch(function () { saving = false; status("server unreachable — kept as draft", "err"); });
@@ -489,6 +490,7 @@
                       body: JSON.stringify({ p: p, text: out.join("\n"), mtime: j.mtime }) }).then(function (s) {
           if (s.__status === 409 && retry) { attempt(false); return; }
           if (s.__status !== 200) { undo(); KB.toast("not saved: " + (s.err || s.__status)); return; }
+          undoable(s, done);
           KB.toast(done + " · rebuilding…", 4000);
           waitRebuild(s.build, function (m) { KB.toast(m, 5000); });
         });
@@ -530,7 +532,8 @@
       api("save", { method: "POST", headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ p: p, text: lines.join("\n"), mtime: j.mtime }) }).then(function (s) {
         if (s.__status !== 200) { KB.toast("not saved: " + (s.err || s.__status)); return; }
-        KB.toast("💬 noted in " + p.split("/").pop() + " · rebuilding…", 4000);
+        undoable(s, "💬 note");
+        KB.toast("💬 noted in " +p.split("/").pop() + " · rebuilding…", 4000);
         waitRebuild(s.build, function (m) { KB.toast(m, 5000); });
       });
     }).catch(function () { KB.toast("server unreachable"); });
@@ -559,6 +562,7 @@
         api("save", { method: "POST", headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ p: p, text: tickAt(lines, i, v).join("\n"), mtime: j.mtime }) }).then(function (s) {
           if (s.__status !== 200) { KB.toast("not saved: " + (s.err || s.__status)); return; }
+          undoable(s, "✔️ " + v);
           KB.toast("✔️ " + v + " logged · rebuilding…", 4000);
           waitRebuild(s.build, function (m) { KB.toast(m, 5000); });
         });
@@ -723,6 +727,9 @@
     for (var j = i + 1; j < lines.length && lines[j].trim() && indentOf(lines[j]) > n; j++) if (/^\s*- /.test(lines[j])) c++;
     return c;
   }
+  /* whole-file saves (editor · drag · note · last box of an item) get the same undo pill: the server kept the text
+     from before the save · undo works only while nobody wrote the file since, else 409 + its reason */
+  function undoable(r, msg) { if (r && r.id) dset(UNDO_K, { id: r.id, msg: msg, rel: KB.REL, t: Date.now() }); }
   function lastUndo() {
     var u = dget(UNDO_K);
     return u && u.id && u.rel === KB.REL && Date.now() - (u.t || 0) < UNDO_MS ? u : null;
@@ -1048,6 +1055,7 @@
         box.checked = on; ent.m = secsOf(s.mtime);          // our own write is not a conflict -> next click still passes
         if (moved) {                                        // page layout changed -> show the rebuilt one
           var top = li.closest("ul") && li.closest("ul").closest("li"); if (top) top.classList.add("kb-moving");
+          undoable(s, "☑ item -> ✔️");
           done("☑ all boxes ticked -> item -> ✔️ · rebuilding…");
           waitRebuild(s.build, function (m) { KB.toast(m.replace("saved ✔ · ", ""), 5000); });
           return;

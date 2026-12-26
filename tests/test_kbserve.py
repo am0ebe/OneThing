@@ -280,6 +280,43 @@ def main():
     app.builder.building = False
     check(st == 200 and s["build"] == b0 + 1, "save mid-build -> client waits past the in-flight build (no stale reload)")
 
+    print("\n[a save can be undone]")
+    f5, saves = go / "home" / "ml" / "undo.md", app.journal.path.with_name(app.journal.path.name + ".saves")
+    A, B5 = b"# a\r\n- caf\xc3\xa9 \xff raw byte\n- keep\n", "# a\n- my big rewrite\n"       # CRLF + a non-utf-8 byte: back = the same bytes
+    f5.write_bytes(A)
+    save5 = lambda text: req(base, "/api/save", {"p": "home/ml/undo.md", "text": text, "mtime": kbserve.mtime_ns(f5)}, token="s3cret")  # noqa: E731
+    undo5 = lambda i: req(base, "/api/item", {"op": "undo", "id": i}, token="s3cret")  # noqa: E731
+    st, s = save5(B5)
+    check(st == 200 and s.get("id") and f5.read_text() == B5, "save answers with an undo id")
+    check(list(saves.glob("*.md")) and all(b.stat().st_mode & 0o777 == 0o600 for b in saves.glob("*.md")) and saves.stat().st_mode & 0o777 == 0o700
+          and not saves.is_relative_to(go), "previous text kept outside the notes · 0600 in a 0700 folder")
+    check(req(base, "/api/item", {"op": "undo", "id": s["id"]})[0] == 401 and f5.read_text() == B5, "undo without the token -> 401")
+    check(undo5(s["id"])[0] == 200 and f5.read_bytes() == A, "undo -> byte for byte the old file")
+    check(undo5(s["id"])[0] == 409 and f5.read_bytes() == A, "undo twice -> 409")
+    st, s = save5(B5)
+    f5.write_text(B5 + "- a line since\n")
+    st, u = undo5(s["id"])
+    check(st == 409 and "changed after" in u["err"] and f5.read_text().endswith("a line since\n"), "a newer line -> 409, nothing lost")
+    check(save5(f5.read_text())[1].get("id") is None, "same text saved -> nothing to undo")
+    real_fsync = os.fsync                                                 # another tool writes while our temp file is flushed
+    def slow(fd):
+        real_fsync(fd); os.fsync = real_fsync; time.sleep(0.01); f5.write_text("# other tool\n")
+    os.fsync = slow
+    try:
+        st, c = save5("# mine\n")
+    finally:
+        os.fsync = real_fsync
+    check(st == 409 and c["text"] == "# other tool\n" and f5.read_text() == "# other tool\n" and not list(f5.parent.glob(".*kbsave~")),
+          f"written between the mtime check and the swap -> 409, not overwritten ({st})")
+    n_max, kbserve.kbitems.SAVES_MAX = kbserve.kbitems.SAVES_MAX, 3
+    try:
+        for i in range(6):
+            save5(f"# v{i}\n")
+        check(len(list(saves.glob("*.md"))) == 3, "only the newest SAVES_MAX are kept")
+    finally:
+        kbserve.kbitems.SAVES_MAX = n_max
+    f5.unlink()
+
     print("\n[capture · concurrent]")
     import concurrent.futures as cf
     base_sc = (go / "inbox.md").read_text()

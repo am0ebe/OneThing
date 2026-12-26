@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -33,6 +34,7 @@ DONE = ("✔", "✅")
 NOTE = "💬"                                             # 1 emoji, easy to grep: `💬 @`
 MAX_TXT = 2000
 JOURNAL_MAX = 4000                                      # lines kept (≈ weeks of clicks)
+SAVES_MAX = 200                                         # whole-file saves whose previous text is kept
 
 
 class Miss(Exception):
@@ -330,6 +332,27 @@ class Journal:
         except OSError:
             pass                                             # no journal ≠ no write: git + the reply's rec still hold it
         return rec["id"]
+
+    def stash(self, prev: bytes) -> str | None:
+        """Whole-file save (/api/save): the bytes it is about to replace -> `<journal>.saves/<name>` (0600, the newest
+        SAVES_MAX are kept) · name or None (no stash ≠ no save). Own files, not a journal line: add() rewrites all lines."""
+        d, name = self.path.with_name(self.path.name + ".saves"), f"{time.time_ns():020d}.md"
+        try:
+            d.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd = os.open(d / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(prev)
+            for old in sorted(d.glob("[0-9]*.md"))[:-SAVES_MAX]:
+                old.unlink(missing_ok=True)
+            return name
+        except OSError:
+            return None
+
+    def stashed(self, name: str) -> bytes | None:
+        try:
+            return (self.path.with_name(self.path.name + ".saves") / Path(name).name).read_bytes()
+        except OSError:
+            return None
 
     def get(self, rid: str) -> dict | None:
         try:

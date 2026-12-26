@@ -40,6 +40,8 @@ First release. The project started as `kbkit` and is now called `onething`; the 
 - `tidy`: a todo file is written to a temp file and renamed, so a sync client never picks up half of it; a symlinked todo stays a link.
 - `cal`: two todo lines with the same title on different dates are two appointments. Before, the last line won and the first one's event was moved to the second date. When it is unclear which line belongs to which event, neither side is touched and the run says so.
 - Delete: 🗑 on a bullet no longer takes sub-bullets you never saw. The page sends how many it showed; when the file has more by now (someone added a note under the item after the page was built), the server refuses with a 409 and the page asks before it deletes them too.
+- Undo for whole-file saves: a save from the page editor, a moved bullet or a note shows the same undo button as a bullet edit. The server keeps the text from before the last 200 saves (0600, next to its journal, outside your notes). Undo is refused once anyone else has written the file.
+- Editor: a file written by another tool in the last moment before the swap is no longer overwritten; the save answers 409 instead.
 - `mkdeck --help` exits 0.
 - Cleanup: the overview tab no longer reserves names for pages the kit never rendered (`tok`, `bins`, `evals`); a plugin lists its own.
 - Site: a folder that is a copy of a sibling project (a git subtree of `pr/<kit>` inside `pr/<app>/<kit>`) is no longer built as duplicate pages. Links into the copy land on the project's own page. Search and the dashboard already skipped these.

@@ -35,6 +35,7 @@ symlink anywhere on the way (same firewall as mksite's stage).
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -184,20 +185,29 @@ def mtime_ns(p: Path) -> str:
     return str(p.stat().st_mtime_ns)
 
 
-def write_atomic(p: Path, text: str) -> None:
+class Changed(Exception):
+    """Someone else wrote the file between our read and our swap."""
+
+
+def write_atomic(p: Path, text: str | bytes, expect: str = "") -> None:
     """Temp file in the same folder, then rename. mkstemp = a new 0600 file opened O_EXCL (a fixed temp name
     followed a planted symlink, and the text sat world-readable for a moment) · fsync before the swap, so a
-    power cut can't leave an empty md."""
+    power cut can't leave an empty md. expect = the mtime_ns the text was made from, checked again right before
+    the swap (after the slow fsync) -> Changed, nothing written. Editors and sync tools take no lock, so a file
+    lock would not see them."""
+    data = text.encode("utf-8") if isinstance(text, str) else text
     fd, tmp = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".kbsave~", dir=p.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "wb") as f:
             try:
                 os.fchmod(f.fileno(), p.stat().st_mode & 0o777)
             except OSError:
                 os.fchmod(f.fileno(), 0o644)            # new file (the inbox) = the usual md mode
-            f.write(text)
+            f.write(data)
             f.flush()
             os.fsync(f.fileno())
+        if expect and mtime_ns(p) != expect:
+            raise Changed(p.name)
         os.replace(tmp, p)
     except BaseException:
         try:
@@ -606,6 +616,8 @@ def make_handler(app: App):
             p = (todo_md if op == "move" else safe_md)(app.root, rel)   # any md · move = todo sections only
             if not p:
                 return self._json(404, {"err": "not a todo file" if op == "move" else "not an editable md"})
+            if rec0 and rec0.get("op") == "save":
+                return self._undo_save(p, rel, rec0)
             today = time.strftime("%m%d")
             with app.wlock:
                 for _ in range(3):
@@ -622,9 +634,10 @@ def make_handler(app: App):
                         return self._json(409, {"err": str(e)})
                     except ValueError as e:
                         return self._json(400, {"err": str(e)})
-                    if mtime_ns(p) != mt:                      # another tool wrote meanwhile -> patch the new text
+                    try:
+                        write_atomic(p, "\n".join(out), expect=mt)
+                    except Changed:                            # another tool wrote meanwhile -> patch the new text
                         continue
-                    write_atomic(p, "\n".join(out))
                     break
                 else:
                     return self._json(409, {"err": "the file keeps changing, try again"})
@@ -640,6 +653,31 @@ def make_handler(app: App):
                 except kbitems.Miss:
                     pass
             return self._json(200, j)
+
+        def _undo_save(self, p, rel, rec0):
+            """Undo of a whole-file save: only while the file is still byte for byte what that save wrote, else 409
+            (any newer line, by any tool, wins) · the undone text is stashed too."""
+            with app.wlock:
+                if app.journal.undone(rec0["id"]):              # two clicks at once: the second waited here
+                    return self._json(409, {"err": "already undone"})
+                mt, cur = mtime_ns(p), p.read_bytes()
+                if hashlib.sha1(cur).hexdigest() != rec0.get("sha"):
+                    return self._json(409, {"err": "can't undo: the file was changed after that save"})
+                prev = app.journal.stashed(str(rec0.get("bak", "")))
+                if prev is None:
+                    return self._json(409, {"err": "can't undo: the text before that save is no longer kept"})
+                bak = app.journal.stash(cur)
+                try:
+                    write_atomic(p, prev, expect=mt)
+                except Changed:
+                    return self._json(409, {"err": "the file just changed, try again"})
+                rid = app.journal.add({"op": "undo", "undoes": rec0["id"], "of": "save", "p": rel, "bak": bak, "ip": self.client_address[0]})
+                mt = mtime_ns(p)
+            log(f"item undo save {rel} from {self.client_address[0]}")
+            b = app.builder
+            seen = b.build + (1 if b.building else 0)
+            b.request()
+            return self._json(200, {"ok": 1, "id": rid, "k": None, "mtime": mt, "build": seen, "op": "undo"})
 
         def _post(self):
             u = urlsplit(self.path)
@@ -670,16 +708,26 @@ def make_handler(app: App):
                 if not text.strip() and p.stat().st_size and not d.get("force"):   # one call wiped a note, no undo
                     return self._json(400, {"err": "empty text would wipe the file (send force:true to mean it)"})
                 with app.wlock:                        # check + write under one lock: an item patch between the two was overwritten
-                    if str(d.get("mtime", "")) != mtime_ns(p):      # changed under us
+                    mt, data, rid = str(d.get("mtime", "")), text.encode("utf-8"), None      # (POSIX: a text file ends with \n)
+                    try:
+                        prev = p.read_bytes()
+                        if mt != mtime_ns(p):          # changed under us
+                            raise Changed
+                        bak = app.journal.stash(prev) if prev != data else None
+                        write_atomic(p, data, expect=mt)
+                    except Changed:
                         return self._json(409, {"err": "changed on disk", "mtime": mtime_ns(p),
                                                 "text": p.read_text(encoding="utf-8", errors="replace")})
-                    write_atomic(p, text)              # (POSIX: a text file ends with \n)
+                    if bak:                            # {op: undo, id} on /api/item puts `prev` back
+                        rid = app.journal.add({"op": "save", "p": d["p"], "bak": bak, "sha": hashlib.sha1(data).hexdigest(),
+                                               "ip": self.client_address[0]})
+                    mt = mtime_ns(p)
                 log(f"save {d['p']} ({len(d['text'])}B) from {self.client_address[0]}")
                 b = app.builder
                 # a build already running staged the OLD text -> the client must wait for the one after it
                 seen = b.build + (1 if b.building else 0)
                 b.request()
-                return self._json(200, {"ok": 1, "mtime": mtime_ns(p), "build": seen})
+                return self._json(200, {"ok": 1, "id": rid, "mtime": mt, "build": seen})
             # capture: 1 bullet appended to the inbox file
             txt = d["text"].strip()
             if not txt:
