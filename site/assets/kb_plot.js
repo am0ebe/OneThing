@@ -17,6 +17,7 @@
   var GR = [["d", "day"], ["w", "week"], ["m", "month"]];
   var loading = null;
 
+  function usable(D) { return !!D && !!D.d0 && D.n > 0 && [D.groups, D.kinds, D.v].every(Array.isArray); }   // else: page stays, no half-drawn chart
   function mets(D) { return D.metrics && D.metrics.length ? D.metrics : MET0; }
   function pad(n) { return ("0" + n).slice(-2); }
   function iso(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
@@ -114,6 +115,7 @@
     if (el.__kb) return; el.__kb = 1;
     var js = el.querySelector("script.kb-plot-data"); if (!js) return;
     try { el.__D = JSON.parse(js.textContent); } catch (e) { return; }
+    if (!usable(el.__D)) { console.warn("kb-plot: data needs d0, n, groups[], kinds[], v[]; chart skipped"); return; }
     el.__st = { g: "d", split: "group", m: 0, f: null };
     el.__ctl = document.createElement("div"); el.__ctl.className = "kb-tl-ctl";
     el.__chip = document.createElement("span"); el.__chip.className = "kb-plot-chip";

@@ -66,6 +66,14 @@ ok(P.series(D1, { g: "d", split: "group", m: 0, f: null }).series[0].y[0] === 7,
 const pts = [["g0", 10], ["g1", 0], ["g2", 5], ["rest", 3]].map(([m, y]) => ({ y, data: { meta: m } }));
 ok(P.pick(pts, 4) === "g0" && P.pick(pts, 12) === "g2" && P.pick(pts, 16.5) === "rest" && P.pick(pts, 30) === null,
    "x-unified click: segment under the pointer by stacked y (bottom g0 · g2 · rest on top · above = none)");
+for (const [bad, why] of [['{"d0":"2026-11-30","n":2,"crews":["a"],"v":[]}', "other field names"], ["[]", "a list"], ["{oops", "broken json"]]) {
+  const errs = [], vc = new jsdom.VirtualConsole(); vc.on("jsdomError", (e) => errs.push(e.message)); vc.on("warn", () => {});
+  const d = new jsdom.JSDOM(`<body><div class="kb-plot"><script type="application/json" class="kb-plot-data">${bad}</script></div><p>rest</p></body>`,
+    { runScripts: "outside-only", url: "http://kb.test/dash.html", virtualConsole: vc });
+  let threw = "";
+  try { d.window.eval(SRC); d.window.document.dispatchEvent(new d.window.Event("DOMContentLoaded")); } catch (e) { threw = e.message; }
+  ok(!threw && !errs.length && !d.window.document.querySelector(".kb-tl-ctl"), `chart data with ${why} -> no chart, no error (${threw || errs[0] || "clean"})`);
+}
 ok(P.vend.endsWith("vendor/plotly-cartesian-4.3.1.min.js"), `lib path = vendored, no CDN (${P.vend})`);
 ok(fs.existsSync(path.join(ASSETS, "vendor/plotly-cartesian-4.3.1.min.js")), "vendored plotly file exists (pinned 4.3.1)");
 const yml = fs.readFileSync(path.join(HERE, "../site/mkdocs.yml"), "utf8");
