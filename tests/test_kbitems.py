@@ -217,6 +217,26 @@ def main():
     out, rec, _ = ap("delete", "- 🙋🧪 beta device test")
     check(K.undo(out, rec) == lines, "undo delete of a later item -> after its old neighbour")
 
+    print("\n[undo = the exact spot]")
+    doc = ("# t\n- top a\n\ntext\n\n- top b\n\n## 2026 jan\n- a1\n\n### sub\n- a2\n\npara\n\n- a3\n- a4\n\n\n- a5\n## 2026 feb\n\n- b1\n    - kid\n\ntext\n- b2\n"
+           "```\n- a1\n```\n- b3").split("\n")
+    wrong = [doc[i] for i, _, _ in K.bullets(doc) if (lambda o, r: K.undo(o, r))(*K.delete(doc, i)) != doc]
+    check(not wrong, f"paragraphs and sub-headings between bullets · two headings with the same first word · last line: every delete + undo is byte-identical ({wrong})")
+    i = doc.index("- a3")
+    out, rec = K.delete(doc, i)
+    late = ["# t", "other line", "other line 2"] + out[1:]
+    check(K.undo(late, rec) == ["# t", "other line", "other line 2"] + doc[1:], "lines added above since -> still between its old neighbours")
+    out2 = [x for x in out if x != "- a4"]
+    check(K.undo(out2, rec).count("- a3") == 1 and sorted(K.undo(out2, rec)) == sorted([*out2, "- a3"]), "the line below it is gone -> fallback, nothing lost or doubled")
+    old = {**rec, "anchor": {k: rec["anchor"][k] for k in ("sec", "prev")}}
+    check(sorted(K.undo(out, old)) == sorted(doc), "a journal record from before this field still undoes")
+    two = "## ⏳\n- a\n\n## 👀\n- b\n".split("\n")
+    out, rec = K.move(two, 1, "✔️", TODAY)
+    check("## ✔️" in out and K.undo(out, rec) == two, "the move made `## ✔️` -> undo takes the empty section out again")
+    n = out.index(f"- @{TODAY} a")
+    fill = out[:n + 1] + ["- filled since"] + out[n + 1:]
+    check("## ✔️" in K.undo(fill, rec) and "- filled since" in K.undo(fill, rec), "... but not once somebody filled it")
+
     print("\n[2 writers]")
     other = TODO.replace("- delta backlog", "- delta backlog (rewritten elsewhere)")
     check(raises(lambda: ap("edit", "- delta backlog", src=other, text="mine"), K.Miss), "item rewritten elsewhere -> my edit of the old text = Miss, nothing written")

@@ -163,13 +163,14 @@ def _one_line(text: str) -> str:
 
 
 def _anchor(lines: list, i: int) -> dict:
-    """where a block sat: its section heading + the item before it (None = it was the 1st)."""
-    its = items(lines)
+    """where a block sat: line number + the lines right above and below it (the exact spot) · its section heading +
+    the item before it (None = it was the 1st) = the fallback once those neighbours changed."""
+    its, j = items(lines), block_end(lines, i)
     k = next(n for n, x in enumerate(its) if x[0] == i)
     sec = its[k][2]
-    head = next((lines[a] for m, a, _ in sections(lines) if m == sec and a >= 0 and a < i), None) if sec else None
+    head = next((lines[a] for _, a, b in sections(lines) if 0 <= a < i < b), None) if sec else None    # its own: two headings may share the first word
     prev = lines[its[k - 1][0]] if k and its[k - 1][2] == sec else None
-    return {"sec": head, "prev": prev}
+    return {"sec": head, "prev": prev, "at": i, "up": lines[i - 1] if i else None, "down": lines[j] if j < len(lines) else None}
 
 
 def edit(lines: list, i: int, text: str) -> tuple:
@@ -233,9 +234,12 @@ def move(lines: list, i: int, to: str, today: str) -> tuple:
     if same_sec(cur, to):
         raise ValueError("already there")
     anchor, blk = _anchor(lines, i), lines[i:j]
-    rest = lines[:i] + lines[j:]
+    rest, made = lines[:i] + lines[j:], None
     if not _sec_span(rest, to):
-        rest = _make_sec(rest, to)
+        full = _make_sec(rest, to)
+        p = next((n for n, (x, y) in enumerate(zip(rest, full)) if x != y), len(rest))
+        made = {"at": p, "run": full[p:p + len(full) - len(rest)]}          # undo takes the new section out again
+        rest = full
     a, b = _sec_span(rest, to)
     new = list(blk)
     if _base(to).startswith(DONE):
@@ -245,7 +249,8 @@ def move(lines: list, i: int, to: str, today: str) -> tuple:
         inside = [x for x in items(rest) if a < x[0] < b]
         at = inside[-1][1] if inside else a + 1
     out = rest[:at] + new + rest[at:]
-    return out, {"op": "move", "to": to, "from": cur, "rem": blk, "add": new, "inplace": False, "at": at, "anchor": anchor}
+    return out, {"op": "move", "to": to, "from": cur, "rem": blk, "add": new, "inplace": False, "at": at, "anchor": anchor,
+                 **({"made": made} if made else {})}
 
 
 def n_subs(lines: list, i: int) -> int:
@@ -273,6 +278,38 @@ def _find_run(lines: list, run: list, near: int) -> int:
     return min(hits, key=lambda k: abs(k - near))
 
 
+def _spot(lines: list, anchor: dict) -> int | None:
+    """the exact spot a top-level block was cut from: between the same 2 lines, in the same section · None = those
+    changed (or 2 blank lines that fit more than one place) -> the caller falls back to section + item before."""
+    if "at" not in anchor:                                   # a journal record from before this field
+        return None
+    n, up, down = len(lines), anchor.get("up"), anchor.get("down")
+    hits = []
+    for m, a, b in sections(lines):
+        if (lines[a] if m and a >= 0 else None) == anchor.get("sec"):
+            hits += [k for k in range(a + 1, b + 1) if (lines[k - 1] if k else None) == up and (lines[k] if k < n else None) == down]
+    if anchor["at"] in hits:
+        return anchor["at"]
+    if not hits or (len(hits) > 1 and not (up or "").strip() and not (down or "").strip()):
+        return None
+    return min(hits, key=lambda k: abs(k - anchor["at"]))
+
+
+def _unmake(lines: list, made: dict) -> list:
+    """a move made its target section: take it out again when nobody filled it since."""
+    run, near = made.get("run") or [], int(made.get("at", 0))
+    n = len(run)
+    hits = [k for k in range(len(lines) - n + 1) if lines[k:k + n] == run] if n else []
+    if not hits:
+        return lines
+    k = min(hits, key=lambda h: abs(h - near))
+    head = next((h for h in range(k, k + n) if lines[h].startswith("## ")), None)
+    span = next(((a, b) for _, a, b in sections(lines) if a == head), None) if head is not None else None
+    if not span or any(l.strip() for l in lines[span[0] + 1:span[1]]):
+        return lines
+    return lines[:k] + lines[k + n:]
+
+
 def _put_back(lines: list, blk: list, anchor: dict, near: int = 0) -> list:
     if "after" in anchor:                                    # nested bullet: right under the line it sat under
         hits = [k for k, l in enumerate(lines) if l == anchor["after"]]
@@ -280,6 +317,9 @@ def _put_back(lines: list, blk: list, anchor: dict, near: int = 0) -> list:
             raise Miss("can't undo: the line above it was changed (git still has both)")
         k = min(hits, key=lambda h: abs(h + 1 - near))
         return lines[:k + 1] + blk + lines[k + 1:]
+    k = _spot(lines, anchor)
+    if k is not None:
+        return lines[:k] + blk + lines[k:]
     secs = sections(lines)
     sp = next(((a, b) for m, a, b in secs if a >= 0 and lines[a] == anchor.get("sec")), None)
     if not sp and anchor.get("sec"):
@@ -303,6 +343,8 @@ def undo(lines: list, rec: dict) -> list:
         if rec.get("inplace"):
             return lines[:k] + rem + lines[k + len(add):]
         lines = lines[:k] + lines[k + len(add):]
+    if rec.get("made"):
+        lines = _unmake(lines, rec["made"])
     if rem:
         lines = _put_back(lines, rem, rec.get("anchor") or {}, int(rec.get("at", 0)))
     return lines
