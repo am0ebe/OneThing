@@ -18,11 +18,17 @@ A plugin is one python file. Every hook is optional:
     def assets(ctx):                     # .js / .css files, loaded on every page
         return [ctx.here / "stats.js"]
 
+    def home(ctx):                       # lines for the top of the home page, above "recent"
+        return ['<a class="my-pin" href="stats.html">📈 stats</a>']
+
     def page(ctx, rel, markdown, meta):  # every page right before it is rendered -> the markdown to render
         return markdown
 
 ctx: root (your notes) · stage (the copy that gets built) · work · here (the plugin's folder) ·
      config (onething.toml as a dict) · log(text)
+
+A plugin's js can add keys: KB.addKey("w", "open my week page", function () { KB.go("week.html"); })
+(shown in the `h` help; a key the kit uses itself is refused, a filter key of the same name gives way).
 
 Rules:
   * A plugin that raises is named in the build output and skipped. The build goes on.
@@ -44,7 +50,7 @@ from pathlib import Path
 ENV = "ONETHING_PLUGINS"                 # os.pathsep-joined absolute paths · mksite exports it for the mkdocs hook
 CTX_ENV = "ONETHING_PLUGIN_CTX"          # path of the json below · mksite writes + exports it when a plugin loaded
 CTX_JSON = "plugin_ctx.json"             # <work>/plugin_ctx.json: root · stage · work · config, for the mkdocs process
-HOOKS = ("stage", "tabs", "assets", "page")
+HOOKS = ("stage", "tabs", "assets", "home", "page")
 
 
 class Ctx:

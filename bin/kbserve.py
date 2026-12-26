@@ -62,7 +62,7 @@ PRUNE_DIRS = {"venv", ".venv", "env", "node_modules", "site-packages", "__pycach
 MAX_Q = 300                          # search query chars: nobody types more, and the call needs no token
 MAX_BODY = 4 * 1024 * 1024           # an md file bigger than this isn't hand-edited
 MAX_HITS = 200
-INBOXES = ("inbox.md",)              # /api/capture appends here (a shortlist, never an arbitrary path)
+INBOXES = kitconf.INBOXES            # `inboxes` in onething.toml · /api/capture appends here (a shortlist, never an arbitrary path)
 
 
 def html_url(rel: str) -> str:

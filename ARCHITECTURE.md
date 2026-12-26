@@ -78,7 +78,8 @@ flowchart LR
   a rebuild cannot loop and your folder stays hand-written.
 - **Plugins** (`plugins = [...]` in `onething.toml`) are the owner's own build hooks: `stage`
   adds or replaces pages in the stage after the kit wrote its own, `tabs` and `assets` put them
-  in the nav and load their js and css, `page` changes one page's markdown at render time. They
+  in the nav and load their js and css, `home` adds lines on top of the home page, `page` changes
+  one page's markdown at render time. A plugin's js can add keys with `KB.addKey`. They
   see the staged copy only. A plugin that raises is named and skipped, the build goes on.
 - **The write path** goes the other way: the browser sends "change this line", `kbitems`
   checks the line still has the same content (else HTTP 409, reload), patches the file and
@@ -104,7 +105,7 @@ bin/kitconf.py      reads onething.toml (the only place your layout lives)
 bin/tags.py         every symbol: sections, modifiers, owner marks
 bin/todo_md.py      the one todo parser: sections, items, spans
 bin/mksite          build: stage -> mkdocs -> verify
-bin/plugins.py      your own build hooks: stage, tabs, assets, page
+bin/plugins.py      your own build hooks: stage, tabs, assets, home, page
 bin/kbserve.py      serve + edit API (token, Host check, atomic writes)
 bin/csp.py          the Content-Security-Policy per page: our inline scripts by hash, nothing else
 bin/kbitems.py      one-bullet patches: edit, note, tick, move, delete, undo

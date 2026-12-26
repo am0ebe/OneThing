@@ -294,6 +294,45 @@ def stable_records(html: str, toc=None) -> str:
     return out
 
 
+# ── calm record headings ──────────────────────────────────────────────────────
+# `D-012 @1114 · output name = <name>_MMDD.wav · Accepted (owner)` is a lot of heading. Page: date and
+# status go small and grey, the title keeps its size. Side navigation: number + the first four words.
+REC_TEXT = re.compile(r"^((?:ADR|D)-\d{3})\s+@(\d{4})\s+·\s+(.*)$", re.S)
+REC_STATUS = re.compile(r"^(?:✔️|✔|✅|❌|💬|⏸️|🔵|Accepted|Proposed|Superseded|Rejected)|decides|\(🦠", re.I)
+REC_INNER = re.compile(r'(<h[1-6] id="(?:adr|d)-\d{3}[^"]*">(?:<span[^>]*class="kb-alias"></span>)?)(.*?)(<a class="headerlink"|</h[1-6]>)', re.S)
+
+
+def record_parts(text: str):
+    """`D-005 @1120 · title · more · Status` -> (D-005, 1120, title · more, status) · None: not a record heading."""
+    m = REC_TEXT.match(text.strip())
+    if not m:
+        return None
+    rest = m.group(3).split(" · ")
+    status = rest.pop() if len(rest) > 1 and REC_STATUS.search(rest[-1].strip()) else ""
+    return m.group(1), m.group(2), " · ".join(rest), status
+
+
+def calm_records(html: str, toc=None) -> str:
+    def inner(m):
+        p = record_parts(m.group(2))
+        if not p or "<" in m.group(2).split(" · ")[0]:
+            return m.group(0)
+        d, mmdd, title, status = p
+        meta = f' <small class="kb-dmeta">· {status}</small>' if status else ""
+        return f'{m.group(1)}{d} <small class="kb-dmeta">@{mmdd}</small> {title}{meta}{m.group(3)}'
+
+    out = REC_INNER.sub(inner, html)
+    stack = list(toc or [])
+    while stack:
+        it = stack.pop()
+        p = record_parts(getattr(it, "title", "") or "")
+        if p:
+            w = p[2].split()
+            it.title = f"{p[0]} {' '.join(w[:4])}{'…' if len(w) > 4 else ''}"
+        stack.extend(getattr(it, "children", []) or [])
+    return out
+
+
 # ── links to files the site does not carry ────────────────────────────────────
 # The site publishes md + images only, so a link to a script, a .tsv, a .ods, a pdf or a folder that
 # EXISTS in the notes tree was a 404. That is not rot (the link is right on the machine), so it is
@@ -482,7 +521,8 @@ def defang(html: str) -> str:
 
 
 def on_page_content(html, page, config, files):
-    html = stable_records(html, getattr(page, "toc", None))
+    toc = getattr(page, "toc", None)
+    html = calm_records(stable_records(html, toc), toc)
     dests, names = _dests(files)
     return defang(off_links(html, page.file.dest_uri, dests, root_abs(), names))
 

@@ -22,7 +22,7 @@
   var CODES = window.KB_CODES || [];
   var FILTERS = window.KB_FILTERS || [];
   var CONF = window.KBKIT || {};
-  var SCRAPS = ["inbox"];                           // capture targets (inbox.md, same list as kbserve)
+  var SCRAPS = CONF.inboxes && CONF.inboxes.length ? CONF.inboxes : ["inbox"];   // capture targets, no .md (`inboxes` in onething.toml, same list as kbserve)
   var PARKED = window.KB_PARKED || { label: "", keys: [] };   // 1 tab holds all parked projects
   function isParkedTab(a) { return !!PARKED.label && a.textContent.trim() === PARKED.label; }
   var GO = window.KB_GO || "";
@@ -1044,10 +1044,11 @@
     if (!hov) {
       var reserved = BUILTIN;
       var frows = FILTERS.map(function (f) {
-        var ks = f.k.filter(function (k) { return !reserved[k]; });
+        var ks = f.k.filter(function (k) { return !reserved[k] && !ownKey(k); });
         return ks.length ? [ks.join("  "), (f.p.join(" ") || "§" + f.s) + " " + f.d] : null;
       }).filter(Boolean);
-      var rows = HELP.concat(frows.length ? [["— filters", "filter keys from onething.toml"]].concat(frows) : []);
+      var orows = Object.keys(OWNKEYS).map(function (k) { return [k, OWNKEYS[k].text]; });
+      var rows = HELP.concat(orows.length ? [["— yours", "keys from your plugins"]].concat(orows) : []).concat(frows.length ? [["— filters", "filter keys from onething.toml"]].concat(frows) : []);
       var tables = [], cur = null;                  // 1 table per section -> wide screen flows them into 2 columns
       rows.forEach(function (r) {
         if (/^— /.test(r[0]) || !cur) tables.push(cur = []);
@@ -1220,6 +1221,15 @@
   /* ── global keys ───────────────────────────────────────────────────────────*/
   var BUILTIN = {};                                 // built-ins shadow filter keys
   ("< . / f F * A o O ` ArrowLeft ArrowRight [ ] { } + = - _ g ; p l j L n s e E X t d a v z ? h k Escape").split(" ").forEach(function (k) { BUILTIN[k] = 1; });
+  // a plugin's js adds its own page keys: KB.addKey("w", "open my week page", fn) · 1 character, the kit's own keys win
+  var OWNKEYS = {};
+  function ownKey(k) { return Object.prototype.hasOwnProperty.call(OWNKEYS, k) ? OWNKEYS[k] : null; }
+  function addKey(k, text, fn) {
+    if (typeof k !== "string" || Array.from(k).length !== 1 || typeof fn !== "function" || BUILTIN[k] || ownKey(k)) return false;
+    OWNKEYS[k] = { text: String(text || ""), fn: fn };
+    if (hov) { hov.remove(); hov = null; }          // help was already built -> next open lists the new key
+    return true;
+  }
   // a ticked checkbox keeps focus: every page key was swallowed as "typing". Only text-like inputs count.
   var NOTEXT = /^(checkbox|radio|button|submit|reset|range|file|image|color)$/i;
   function typing(el) {
@@ -1332,6 +1342,7 @@
         else return false;
         break;
       default:
+        if (ownKey(k)) { ownKey(k).fn(); break; }
         if (!(f = filterFor(k))) return false;
         runFilter(f);
     }
@@ -1915,5 +1926,5 @@
   window.KB = { toast: toast, go: go, toRoot: toRoot, REL: REL, entryFor: entryFor, article: article,
                 token: token, api: function () { return API; }, apiReady: apiReady, esc: esc, help: help,
                 SCRAPS: SCRAPS, ownText: ownText, areaNav: areaNav, copyText: copyText, shareHtml: shareHtml,
-                subl: editExternal };
+                subl: editExternal, addKey: addKey, headerBtn: headerBtn, sget: sget, sset: sset };
 })();

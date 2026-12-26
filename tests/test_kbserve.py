@@ -382,6 +382,14 @@ def main():
     for bad in ("home/ml/rag.md", "../x.md", "notes.md"):
         st, _ = req(base, "/api/capture", {"text": "x", "to": bad}, token="s3cret")
         check(st == 400, f"capture target outside the inbox shortlist refused: {bad}")
+    app.inboxes, was = ("scrap.md", "two.md"), app.inboxes               # `inboxes` in onething.toml
+    (go / "scrap.md").write_text(""); (go / "two.md").write_text("")
+    st1, j1 = req(base, "/api/capture", {"text": "a"}, token="s3cret")
+    st2, j2 = req(base, "/api/capture", {"text": "b", "to": "two.md"}, token="s3cret")
+    st3, _ = req(base, "/api/capture", {"text": "c", "to": "inbox.md"}, token="s3cret")
+    check((st1, st2, st3) == (200, 200, 400) and "- a" in (go / "scrap.md").read_text() and "- b" in (go / "two.md").read_text(),
+          "own inbox list: the first is the default, another by name, the old name is refused")
+    app.inboxes = was
 
     print("\n[edit off]")
     tokf.unlink()

@@ -43,6 +43,11 @@ First release. The project started as `kbkit` and is now called `onething`; the 
 - Undo for whole-file saves: a save from the page editor, a moved bullet or a note shows the same undo button as a bullet edit. The server keeps the text from before the last 200 saves (0600, next to its journal, outside your notes). Undo is refused once anyone else has written the file.
 - Editor: a file written by another tool in the last moment before the swap is no longer overwritten; the save answers 409 instead.
 - Links: a path outside the notes folder that exists on your machine is a label with its location, not a dead link. `private_dirs` names folders a build never even looks into (`~/.ssh` and `~/.gnupg` always are). A moved file with look-alikes heals to the one in the same project. An in-page link to a record's old slug goes to its short id.
+- Decision headings (`D-012 @1114 · title · Accepted`): date and status are small and grey, the side navigation shows the number and four words.
+- Filter keys: `filters = "filters.conf"` gives the site the same filter keys as the terminal browser. The help already spoke of them, nothing read them.
+- `inboxes` lists the files the capture box may append to; `tab_home` pins the page a tab click opens.
+- Plugins: a `home` hook adds lines on top of the home page; `KB.addKey(key, text, fn)` adds a page key and lists it in the help. The tile and jump code of a folder whose `index.md` a plugin wrote lead there.
+- Tabs: a folder folded into another tab keeps its home tile, jump code and companion keys.
 - `mkdeck --help` exits 0.
 - Cleanup: the overview tab no longer reserves names for pages the kit never rendered (`tok`, `bins`, `evals`); a plugin lists its own.
 - Site: a folder that is a copy of a sibling project (a git subtree of `pr/<kit>` inside `pr/<app>/<kit>`) is no longer built as duplicate pages. Links into the copy land on the project's own page. Search and the dashboard already skipped these.

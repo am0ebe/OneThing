@@ -159,7 +159,10 @@ def tabs(ctx):                           # show them in the first (overview) tab
     return [("📈 stats", "stats.md")]
 
 def assets(ctx):                         # your own .js / .css, loaded on every page
-    return [ctx.here / "stats.js"]
+    return [ctx.here / "stats.js"]       # it can add page keys: KB.addKey("w", "my week", fn)
+
+def home(ctx):                           # lines for the top of the home page
+    return ['<a href="stats.html">📈 stats</a>']
 
 def page(ctx, rel, markdown, meta):      # change a page right before it is rendered
     return markdown

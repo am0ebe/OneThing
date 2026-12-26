@@ -449,6 +449,16 @@ def plugin_stage() -> None:
     info(f"  plugins: {green(str(len(mods)))} loaded · stage hooks {len(ran)} · {green(str(new))} page(s) added"
          + (f" · {chg} replaced" if chg else ""))
 
+def _plugin_home() -> list:
+    """`home(ctx)` of every plugin: html / md lines for the top of the home page, above "recent"."""
+    out = []
+    for f, got in PLUGINS.call(_plugins(), "home", _ctx()):
+        if isinstance(got, (list, tuple)) and all(isinstance(x, str) for x in got):
+            out += [*got, ""] if got else []
+        elif got is not None:
+            PLUGINS.warn(f"{f.name}: home() must return a list of lines, ignored")
+    return out
+
 def _plugin_assets() -> list:
     """js / css files the plugins ship -> copied to assets/plugin/, loaded on every page (after the kit's own)."""
     out = []
@@ -490,9 +500,14 @@ def _landing(d: Path, code: str) -> str | None:
     mds = sorted(d.glob("*.md")) if d.is_dir() else []
     return str(mds[0].relative_to(STAGE)) if mds else None
 
+def _made_index(d: Path) -> str | None:
+    """d's index.md when a plugin wrote it (staged, no twin in the source tree): made to be the folder's front page."""
+    rel = d.relative_to(STAGE) / "index.md"
+    return str(rel) if (STAGE / rel).is_file() and not (ROOT / rel).exists() else None
+
 def _entry_url(d: Path, code: str) -> str | None:
-    """Where a tile / area click lands: the todo file first, else the landing page."""
-    return _resolve(d, code, TAGS.TODO_SPEC) or _landing(d, code)
+    """Where a tile / area click lands: a plugin's own index.md, then the todo file, else the landing page."""
+    return _made_index(d) or _resolve(d, code, TAGS.TODO_SPEC) or _landing(d, code)
 
 def _tile(code: str, emoji: str, label: str, url: str | None) -> str:
     """emoji + code only = glanceable overview · label = hover title."""
@@ -530,7 +545,7 @@ def gen_homepage():
     # the hidden h1 stops Material auto-inserting a big page-title heading above the tiles
     L = ["---", f"title: {json.dumps(TITLE, ensure_ascii=False)}", "hide:", "  - toc", "  - navigation", "---", "",
          f'<h1 class="kb-sr">{html.escape(TITLE)}</h1>', "",
-         '<div id="kb-recent" class="kb-recent"></div>', ""]
+         *_plugin_home(), '<div id="kb-recent" class="kb-recent"></div>', ""]
     if CONFLICTS:           # not published (duplicate pages) -> the original links, the copy is named
         rows = [f'<li><a href="{_html_url(Path(conflict_original(r)))}">{html.escape(conflict_original(r))}</a> '
                 f'<code>{html.escape(Path(r).name)}</code></li>' for r in sorted(CONFLICTS)]
@@ -541,7 +556,7 @@ def gen_homepage():
             L.extend([f'<div class="kb-sec">{title}</div>', '<nav class="kb-tiles">', *tiles, "</nav>", ""])
     section("areas", [_tile(code, _emoji(code), _label(code), _entry_url(STAGE / code, code))
                       for code in TAGS.AREA_ORDER])
-    active = [Path(r).name for r in _nav_top_dirs() if r.startswith(PD + "/")]
+    active = [Path(r).name for r in _nav_top_dirs() + _folded_dirs() if r.startswith(PD + "/")]   # folded = no tab, still a tile
     section("projects", [_tile(code, _emoji(code), _label(code), _entry_url(STAGE / PD / code, code)) for code in active])
     def arch_row(code):
         url = _entry_url(STAGE / PD / code, code)
@@ -581,11 +596,38 @@ def _tab_dirs() -> list:
     """every top tab's rel dir, in tab order: areas · projects · parked · extra folders."""
     return _nav_top_dirs() + _parked_dirs() + _extra_dirs()
 
+def _folded_dirs() -> list:
+    """folders `tab_fold` shows inside another tab (that tab exists): no tab of their own, all the rest stays."""
+    return [s for rel in _tab_dirs() for s in _folded_into(rel) if _has_pages(s)]
+
+def _filters() -> list:
+    """the `filters` file -> [{k: [keys], p: [patterns], s: section word, d: text}], the same file and format the
+    terminal browser reads (`key,alias | pattern … §section | text`), so a filter key means the same in both."""
+    f = kitconf.FILTERS_FILE
+    if not f:
+        return []
+    try:
+        lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as e:
+        print(yellow(f"  ⚠️ filters: {f} not readable ({type(e).__name__}), no filter keys"), file=sys.stderr)
+        return []
+    out = []
+    for line in lines:
+        parts = [x.strip() for x in line.split("|", 2)]
+        if line.lstrip().startswith("#") or len(parts) < 2 or not parts[0] or not parts[1]:
+            continue
+        toks = parts[1].split()
+        out.append({"k": [k.strip() for k in parts[0].split(",") if k.strip()],
+                    "p": [t for t in toks if not t.startswith("§")],
+                    "s": next((t[1:] for t in toks if t.startswith("§")), ""),
+                    "d": parts[2] if len(parts) > 2 else parts[1]})
+    return out
+
 def _companions_map() -> dict:
     """{area|project key -> {todo,notes,res,ref,home html urls}} from the tags.py specs,
     so the web keys (t/n/r) follow the same file conventions as the CLI tools."""
     out: dict = {}
-    for rel in _tab_dirs():
+    for rel in _tab_dirs() + _folded_dirs():         # a folded folder keeps its own keys (n / s / t) and jump code
         d, code = STAGE / rel, Path(rel).name
         c = {}
         for name, spec in (("todo", TAGS.TODO_SPEC), ("notes", TAGS.NOTES_SPEC), ("res", TAGS.RES_SPEC),
@@ -604,10 +646,10 @@ def _jump_codes(comp: dict) -> list:
     """[{c: code, k: key, e: emoji, l: label, u: html}] per top tab: typed into the
     palette -> that area's todo (or landing)."""
     out = []
-    for rel in _tab_dirs():
+    for rel in _tab_dirs() + _folded_dirs():
         code = Path(rel).name
-        land = _landing(STAGE / rel, code)
-        u = comp.get(rel, {}).get("todo") or (_html_url(Path(land)) if land else "")
+        land, made = _landing(STAGE / rel, code), _made_index(STAGE / rel)
+        u = (_html_url(Path(made)) if made else "") or comp.get(rel, {}).get("todo") or (_html_url(Path(land)) if land else "")
         if u:                                         # k = area key (= kb.js COMP_KEY) -> breadcrumb emoji
             out.append({"c": code, "k": rel, "e": _emoji(code), "u": u, "l": _label(code)})
     meta = _meta_pages()
@@ -713,6 +755,7 @@ def gen_assets():
         "window.KB_COMPANIONS=" + json.dumps(comp, ensure_ascii=False) + ";\n"
         "window.KB_AREAS=" + json.dumps(groups, ensure_ascii=False) + ";\n"
         "window.KB_CODES=" + json.dumps(_jump_codes(comp), ensure_ascii=False) + ";\n"
+        "window.KB_FILTERS=" + json.dumps(_filters(), ensure_ascii=False) + ";\n"
         "window.KB_PARKED=" + json.dumps({"label": PARKED_LABEL, "keys": _parked_dirs()}, ensure_ascii=False) + ";\n"
         "window.KB_META=" + json.dumps({"label": META_LABEL, "pages": [_html_url(Path(p)) for _, p in _meta_pages()]},
                                        ensure_ascii=False) + ";\n"
@@ -737,7 +780,8 @@ def gen_assets():
         if f"assets/plugin/{a.name}" not in PLUGIN_ASSETS:
             PLUGIN_ASSETS.append(f"assets/plugin/{a.name}")
     # site settings for the front end (who counts as "owner", base url, title) - loaded before kb.js
-    conf = {"owner": kitconf.OWNER, "others": list(kitconf.OTHERS), "url": kitconf.URL, "title": TITLE}
+    conf = {"owner": kitconf.OWNER, "others": list(kitconf.OTHERS), "url": kitconf.URL, "title": TITLE,
+            "inboxes": [n[:-3] for n in kitconf.INBOXES]}
     extra = ""
     if kitconf.EDITOR_URL:                             # `e` key opens the source (opt-in: also exposes the root path)
         conf["editor_url"] = kitconf.EDITOR_URL

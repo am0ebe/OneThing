@@ -24,7 +24,10 @@ tab_order     = []           # tabs that come first, in this order, e.g. ["garde
                              # a name ending in .md sorts the pages of the first (overview) tab, e.g. ["dash.md", "today.md"]
 tab_hide      = []           # folders without a tab of their own, e.g. ["scratch"] · their pages are still built and searchable
 tab_fold      = {}           # show a folder as a section of another tab, e.g. { blog-drafts = "blog" }
-plugins       = []           # your own build hooks, e.g. ["my_plugin.py"] (python files, relative to this file) · `onething plugins -h`
+tab_home      = {}           # page a tab click always opens, e.g. { learn = "learn/shelf/index.md" } · else: back to where you were
+inboxes       = ["inbox.md"] # files the capture box may append to, first = default
+filters       = ""           # filter keys, e.g. "filters.conf" with lines like `2,m | ‼️ 🔥 | committed or on fire` · same file for the terminal browser
+plugins       = []         # your own build hooks, e.g. ["my_plugin.py"] (python files, relative to this file) · `onething plugins -h`
 
 # Calendar sync (`onething cal`, optional): dated lines under ## 📆 <-> a CalDAV calendar.
 # The password goes in $ONETHING_CAL_PASS or password_file, never here.

@@ -258,6 +258,25 @@ fresh.document.dispatchEvent(new fresh.KeyboardEvent("keydown", { key: "h", canc
 ok(hov.classList.contains("open"), "'h' opens help too");
 ok(/keys/i.test(hov.textContent) && /next/i.test(hov.textContent), "help lists the shortcuts");
 ok(/committed or fire/.test(hov.textContent) && /filter keys/.test(hov.textContent), "help lists the configured filters");
+{ // a plugin's own keys
+  const p = makeDom(NOTES, "../", (w) => { w.KBKIT = { inboxes: ["scrap", "two"] }; });
+  const hit = (k) => { const e = new p.KeyboardEvent("keydown", { key: k, cancelable: true, bubbles: true }); p.document.dispatchEvent(e); return e.defaultPrevented; };
+  const got = [];
+  hit("h"); hit("Escape");                                       // help was built before the key came
+  ok(p.KB.addKey("w", "open my week <page>", () => got.push("w")) === true && hit("w") && got.join() === "w", "KB.addKey: the key runs the plugin's function");
+  ok(p.KB.addKey("t", "x", () => got.push("t")) === false && p.KB.addKey("w", "x", () => {}) === false && p.KB.addKey("ab", "x", () => {}) === false
+     && p.KB.addKey("y", "x") === false, "... a key of the kit, a taken one, two characters, no function = refused");
+  ok(p.KB.addKey("m", "mine", () => got.push("m")) && hit("m") && got.join() === "w,m", "... a filter key gives way to it");
+  hit("h");
+  const t = p.document.getElementById("kbh-overlay");
+  ok(/yours/.test(t.textContent) && /open my week <page>/.test(t.textContent) && t.querySelector('kbd[data-k="w"]') && !t.querySelector("page")
+     && [...t.querySelectorAll('kbd[data-k="m"]')].length === 1, "... listed in the help (text, not html), the shadowed filter key is not listed twice");
+  hit("Escape");
+  const ta = p.document.createElement("textarea"); p.document.body.appendChild(ta); ta.focus();
+  ta.dispatchEvent(new p.KeyboardEvent("keydown", { key: "w", cancelable: true, bubbles: true }));
+  ok(got.join() === "w,m", "... silent while you type");
+  ok(p.KB.SCRAPS.join() === "scrap,two" && fresh.KB.SCRAPS.join() === "inbox", "capture inboxes come from the config, default = inbox");
+}
 // rows are a tap menu (phone has no keyboard): kbd carries the real key · swipe row flips per device
 ok(hov.querySelector('kbd[data-k="ArrowLeft"]') && hov.querySelector('kbd[data-k=","]') === null, "help kbds carry the key they fire (<- = ArrowLeft)");
 const sw = hov.querySelector('tr[data-act="swipe"]'), sw0 = sw.textContent;

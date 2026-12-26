@@ -282,6 +282,14 @@ def test_home_nav_assets():
         l3 = [list(e)[0] for e in n3]
         garden, home = dict(n3[l3.index("🌱")])["🌱"], dict(n3[l3.index("🏠")])["🏠"]
         meta3 = [list(e.values())[0] for e in dict(n3[0])["📊"]]
+        comp3 = mksite._companions_map()
+        code3 = {c["k"]: c for c in mksite._jump_codes(comp3)}
+        mksite.gen_homepage()
+        home3 = (mksite.STAGE / "index.md").read_text()
+        entry3 = mksite._entry_url(mksite.STAGE / "recipes", "recipes")
+        TH, mksite.TAGS.TAB_HOME = mksite.TAGS.TAB_HOME, {"home": "recipes/index.md", "health": "nope.md"}
+        pinned = mksite._companions_map()
+        mksite.TAGS.TAB_HOME = TH
     finally:
         kc.TAB_FOLD, kc.TAB_ORDER = {}, []
         (mksite.STAGE / "map.md").unlink(); (mksite.STAGE / "recipes" / "index.md").unlink()
@@ -291,6 +299,27 @@ def test_home_nav_assets():
           f"unknown folder ignored · folded under a tab that does not exist = off the tabs, pages still built ({l3})")
     check(list(home[-1].values())[0][0] == {"index": "recipes/index.md"},
           "an index.md with no source file (a plugin wrote it) leads its folder; a hand-written one keeps its place after the todo")
+    check("pr/blog" in comp3 and code3["pr/blog"]["c"] == "blog" and 'data-code="blog"' in home3 and "learn" not in code3,
+          "a folded folder keeps its home tile, jump code and companion keys · folded under no existing tab = gone from all three")
+    check(entry3 == "recipes/index.md" and code3["recipes"]["u"] == "recipes/index.html" and code3["home"]["u"] == "home/todo_home.html",
+          "a plugin's index.md is where the tile and the jump code land; without one it stays the todo")
+    check(pinned["home"].get("home") == "recipes/index.html" and "home" not in pinned.get("health", {}), "tab_home: pinned page per tab, a missing page is ignored")
+    ff = TMP / "filters.conf"
+    ff.write_text("# note | x | y\n\n2,m | ‼️ 🔥 | committed or on fire\nb | §backlog 🔵\nbroken line\n | 🔥 | no key\nz | | no pattern\n")
+    kc.FILTERS_FILE = ff
+    fl = mksite._filters()
+    kc.FILTERS_FILE = TMP / "gone.conf"
+    import contextlib
+    import io
+    with contextlib.redirect_stderr(io.StringIO()) as er:
+        gone = mksite._filters()
+    kc.FILTERS_FILE = None
+    check(fl == [{"k": ["2", "m"], "p": ["‼️", "🔥"], "s": "", "d": "committed or on fire"},
+                 {"k": ["b"], "p": ["🔵"], "s": "backlog", "d": "§backlog 🔵"}] and mksite._filters() == [],
+          f"filters: keys, patterns, section and text read; comments and half lines skipped · none configured = none ({fl})")
+    check(gone == [] and "gone.conf" in er.getvalue(), "filters: a missing file is named, the build goes on")
+    check(kc.inboxes(["scrap.md", "a b/two.md", "../x.md", "/etc/x.md", ".git/x.md", "x.txt", "a,b.md", "scrap.md"]) == ("scrap.md", "a b/two.md")
+          and kc.inboxes([]) == kc.inboxes(["../x.md"]) == ("inbox.md",), "inboxes: plain md paths inside root only, no dot folders, never empty")
     check(meta3 == ["map.md", "board.md"], f"tab_order entries ending in .md sort the overview pages, unknown ones ignored ({meta3})")
     check([list(e)[0] for e in mksite.gen_nav()] == labels, "no tab_order / tab_hide -> the default order, unchanged")
     area = dict(nav[labels.index("🏠")])["🏠"]
@@ -300,7 +329,7 @@ def test_home_nav_assets():
     adir = mksite.STAGE / "assets"
     conf = (adir / "kb_conf.js").read_text()
     check(conf.startswith("window.KBKIT = ") and json.loads(conf[len("window.KBKIT = "):].rstrip(";\n")) ==
-          {"owner": "🙋", "others": ["🤖", "👤"], "url": "http://localhost:8020", "title": "Test Notes"},
+          {"owner": "🙋", "others": ["🤖", "👤"], "url": "http://localhost:8020", "title": "Test Notes", "inboxes": ["inbox"]},
           f"kb_conf.js = window.KBKIT {{owner, others, url, title}} ({conf.strip()})")
     check((adir / "kb.js").is_file() and (adir / "kb_index.js").is_file() and (adir / "kb_text.js").is_file()
           and (mksite.STAGE / "theme" / "tokens.css").is_file(), "kb.js, kb_index.js, kb_text.js, theme copied/generated")
@@ -390,6 +419,17 @@ def test_hook():
     check('<h2 id="adr-005">' in out and 'href="#adr-005"' in out and 'id="adr-005-2026-01-20-title-proposed" class="kb-alias"' in out,
           "decision heading -> stable id, old slug kept as alias")
     check('<li id="adr-028">' in hook.stable_records("<li><strong>ADR-028</strong> x</li>"), "decision bullet gets an id")
+    h = ('<h3 id="d-012"><span id="d-012-old" class="kb-alias"></span>D-012 @1114 · name = &lt;x&gt; · two parts · Accepted (owner @1120)'
+         '<a class="headerlink" href="#d-012">¶</a></h3><h3 id="adr-004">ADR-004 @0102 · Keep it</h3>'
+         '<h3 id="d-013"><em>D-013</em> @1115 · x · Accepted</h3><h2 id="plain">plain · Accepted</h2>')
+    from types import SimpleNamespace as _NS
+    kid, top = _NS(title="ADR-004 @0102 · Keep it", children=[]), _NS(title="D-012 @1114 · one two three four five · Accepted", children=[])
+    top.children = [kid]
+    out = hook.calm_records(h, [top])
+    check('D-012 <small class="kb-dmeta">@1114</small> name = &lt;x&gt; · two parts <small class="kb-dmeta">· Accepted (owner @1120)</small><a class="headerlink"' in out
+          and 'ADR-004 <small class="kb-dmeta">@0102</small> Keep it</h3>' in out, "decision heading: date and status small, title full, a ` · ` inside the title stays")
+    check('<em>D-013</em> @1115 · x · Accepted</h3><h2 id="plain">plain · Accepted</h2>' in out, "... a heading that is not `D-NNN @MMDD · ` text = untouched")
+    check(top.title == "D-012 one two three four…" and kid.title == "ADR-004 Keep it", f"... side navigation: number + 4 words ({top.title})")
     # a link to a file in the tree that the site does not carry = a marked label, not a 404
     with tempfile.TemporaryDirectory() as _t:
         g = Path(_t) / "notes"

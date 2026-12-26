@@ -69,6 +69,9 @@ def tabs(ctx):
 def assets(ctx):
     return [ctx.here / "stats.css", ctx.here / "stats.js", ctx.here / "notes.txt", ctx.here / "missing.css"]
 
+def home(ctx):
+    return ['<a class="my-pin" href="stats.html">stats %s</a>' % (ctx.stage / "stats.md").is_file()]
+
 def page(ctx, rel, markdown, meta):
     if rel == "home/notes_home.md":
         return "PLUGIN-BANNER stage=%s\\n\\n" % ctx.stage.name + markdown
@@ -81,6 +84,9 @@ RAISES = '''def stage(ctx):
 
 def tabs(ctx):
     return 7                                                         # wrong shape
+
+def home(ctx):
+    return "one string"                                              # wrong shape too
 
 def page(ctx, rel, markdown, meta):
     raise ValueError("boom in page")
@@ -187,6 +193,10 @@ def test_mksite_wiring():
           and "🎯 today" not in json.dumps(meta, ensure_ascii=False),
           "tabs: naming a page the kit already lists replaces its label, the page keeps its place")
     check("raises.py: tabs() must return" in err.getvalue(), "tabs() of the wrong shape: named, ignored")
+    hm = (st / "index.md").read_text()
+    check('<a class="my-pin" href="stats.html">stats True</a>\n\n<div id="kb-recent"' in hm and "one string" not in hm
+          and "raises.py: home() must return" in err.getvalue(),
+          "home hook: lines on top of the home page, after the stage hook ran · the wrong shape is named, ignored")
     adir = st / "assets" / "plugin"
     check(sorted(p.name for p in adir.iterdir()) == ["stats.css", "stats.js"], "assets: js + css copied to assets/plugin/, other files refused")
     check("notes.txt is not a .js / .css file" in err.getvalue() and "missing.css is not" in err.getvalue(), "... refused ones are named")
@@ -244,7 +254,7 @@ def test_build():
           and "PLUGIN-BANNER" not in (mksite.STAGE / "home" / "notes_home.md").read_text(),
           "page hook changes neither the source file nor the staged copy (render time only)")
     r = subprocess.run([sys.executable, str(BIN / "plugins.py")], capture_output=True, text=True, env=env)
-    check(r.returncode == 1 and "✔" in r.stdout and "good.py  stage · tabs · assets · page" in r.stdout
+    check(r.returncode == 1 and "✔" in r.stdout and "good.py  stage · tabs · assets · home · page" in r.stdout
           and r.stdout.count("✗") == 2, f"`onething plugins`: lists each file with its hooks, rc 1 while one does not load ({r.stdout.strip()[:60]}…)")
     env[plugins.ENV] = ""
     r = subprocess.run([sys.executable, str(BIN / "mksite"), "--no-verify", "--quiet"], capture_output=True, text=True, env=env)

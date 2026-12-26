@@ -52,6 +52,9 @@ DEFAULTS = {
     "tab_order": [],             # tabs that come first, in this order (area code / project name) · rest = default order
     "tab_hide": [],              # folders without a tab of their own (pages still built and searchable)
     "tab_fold": {},              # folder -> tab it is shown under as a section, e.g. { tui = "notes-tool" }
+    "tab_home": {},              # tab -> page its click always opens, e.g. { learn = "learn/shelf/index.md" }
+    "inboxes": ["inbox.md"],     # files the capture box may append to (md in root, first = default)
+    "filters": "",               # filter keys (key | pattern | text), the file the terminal browser reads · "" = none
     "plugins": [],             # your own build hooks: python files, relative to the toml (bin/plugins.py)
     "cal": {},                   # calsync: url · user · password_file · calendar · route · days (password never here)
 }
@@ -142,6 +145,26 @@ CAL = dict(CFG["cal"] or {})                # calsync settings ([cal] table)
 TAB_ORDER = [str(x).strip("/") for x in CFG["tab_order"] or []]
 TAB_HIDE = [str(x).strip("/") for x in CFG["tab_hide"] or []]
 TAB_FOLD = {str(k).strip("/"): str(v).strip("/") for k, v in (CFG["tab_fold"] or {}).items()}
+TAB_HOME = {str(k).strip("/"): str(v).strip("/") for k, v in (CFG["tab_home"] or {}).items()}
+
+
+def inboxes(names) -> tuple:
+    """the capture shortlist: plain `*.md` paths inside root · anything else is dropped · never empty."""
+    ok = [str(n) for n in names or [] if re.fullmatch(r"[\w][\w .+-]*(?:/[\w][\w .+-]*)*\.md", str(n))]
+    return tuple(dict.fromkeys(ok)) or ("inbox.md",)
+
+
+INBOXES = inboxes(CFG["inboxes"])
+
+
+def _filters_file() -> Path | None:
+    if not CFG["filters"]:
+        return None
+    p = Path(str(CFG["filters"])).expanduser()
+    return p if p.is_absolute() or not CONFIG_FILE else CONFIG_FILE.parent / p
+
+
+FILTERS_FILE = _filters_file()
 PLUGINS = [(p if p.is_absolute() or not CONFIG_FILE else CONFIG_FILE.parent / p)   # as listed; $ONETHING_PLUGINS wins (plugins.paths)
            for p in (Path(str(x)).expanduser() for x in CFG["plugins"] or [])]
 

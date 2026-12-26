@@ -26,7 +26,7 @@ HTML_PUBLISH = kitconf.HTML_PUBLISH         # raw .html (+ .js/.css/.json) publi
 RES_SPEC     = ["res.md", "res/res.md"]
 TODO_SPEC    = ["todo_{code}.md", "todo.md"]
 NOTES_SPEC   = ["notes_{code}.md", "notes.md", "{code}.md"]
-TAB_HOME: dict = {}                         # area -> page a top-tab click always lands on
+TAB_HOME     = kitconf.TAB_HOME             # `tab_home` in onething.toml: area -> page a top-tab click always lands on
 REF_SPEC     = ["ref.md", "README.md"]      # project entry page
 LANDING_SPEC = ["index.md", "README.md", "notes_{code}.md", "{code}.md",
                 "AGENTS.md", "todo_{code}.md"]
