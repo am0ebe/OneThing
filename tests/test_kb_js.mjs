@@ -258,6 +258,16 @@ fresh.document.dispatchEvent(new fresh.KeyboardEvent("keydown", { key: "h", canc
 ok(hov.classList.contains("open"), "'h' opens help too");
 ok(/keys/i.test(hov.textContent) && /next/i.test(hov.textContent), "help lists the shortcuts");
 ok(/committed or fire/.test(hov.textContent) && /filter keys/.test(hov.textContent), "help lists the configured filters");
+{ // tab bands + the lit tab: the overview tab (📊) counts as "here" on its own pages
+  const tabs = '<ul class="md-tabs__list"><li class="md-tabs__item"><a class="md-tabs__link" href="board.html">📊</a></li>' +
+    '<li class="md-tabs__item"><a class="md-tabs__link" href="home/todo_home.html">🏠</a></li><li class="md-tabs__item"><a class="md-tabs__link" href="pr/demo/todo_demo.html">🎬</a></li></ul>';
+  const at = (url, pfx, b) => makeDom("http://localhost/" + url, pfx, (w) => { w.KB_META = { label: "📊", pages: ["board.html", "home/week.html"] }; }, b);
+  const lit = (w) => [...w.document.querySelectorAll(".kb-tab-active")].map((a) => a.textContent).join();
+  const b1 = at("board.html", "", tabs);
+  ok([...b1.document.querySelectorAll(".md-tabs__item")].map((l) => l.className.split(" ")[1]).join() === "kb-tab-meta,kb-tab-area,kb-tab-pr", "tab bands: overview · areas · projects");
+  const up = tabs.replace(/href="/g, 'href="../');
+  ok(lit(b1) === "📊" && lit(at("home/week.html", "../", up)) === "📊" && lit(at("home/todo_home.html", "../", up)) === "🏠", "the overview tab is lit on its own pages (also one inside an area folder), the area's tab on the rest");
+}
 { // a plugin's own keys
   const p = makeDom(NOTES, "../", (w) => { w.KBKIT = { inboxes: ["scrap", "two"] }; });
   const hit = (k) => { const e = new p.KeyboardEvent("keydown", { key: k, cancelable: true, bubbles: true }); p.document.dispatchEvent(e); return e.defaultPrevented; };

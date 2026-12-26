@@ -24,6 +24,8 @@
   var CONF = window.KBKIT || {};
   var SCRAPS = CONF.inboxes && CONF.inboxes.length ? CONF.inboxes : ["inbox"];   // capture targets, no .md (`inboxes` in onething.toml, same list as kbserve)
   var PARKED = window.KB_PARKED || { label: "", keys: [] };   // 1 tab holds all parked projects
+  var META = window.KB_META || { label: "", pages: [] };      // the first tab: generated overview pages (dash · today · board …)
+  function isMetaTab(a) { return !!META.label && a.textContent.trim() === META.label; }
   function isParkedTab(a) { return !!PARKED.label && a.textContent.trim() === PARKED.label; }
   var GO = window.KB_GO || "";
   var EDITOR_URL = CONF.editor_url || "";
@@ -1611,8 +1613,9 @@
   function markActiveTab() {
     var links = document.querySelectorAll(".md-tabs__link");
     Array.prototype.forEach.call(links, function (a) {
-      var on = isParkedTab(a) ? PARKED.keys.indexOf(COMP_KEY) >= 0
-             : tabKey(a.getAttribute("href") || "") === COMP_KEY && PARKED.keys.indexOf(COMP_KEY) < 0;
+      var on = isMetaTab(a) ? META.pages.indexOf(REL) >= 0
+             : isParkedTab(a) ? PARKED.keys.indexOf(COMP_KEY) >= 0
+             : tabKey(a.getAttribute("href") || "") === COMP_KEY && PARKED.keys.indexOf(COMP_KEY) < 0 && META.pages.indexOf(REL) < 0;
       a.classList.toggle("kb-tab-active", on);
       if (on) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
@@ -1874,6 +1877,7 @@
   /* 1 continuous strip, 3 bands: areas -> projects -> ❄️ parked
      · band = class on the <li> · round ends only on the strip's first + last item (CSS) */
   function tabGroup(a) {
+    if (isMetaTab(a)) return "meta";
     if (isParkedTab(a)) return "cold";
     var k = tabKey(a.getAttribute("href") || "");
     return /^pr\//.test(k) ? "pr" : "area";

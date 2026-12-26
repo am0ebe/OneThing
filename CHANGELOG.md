@@ -47,6 +47,7 @@ First release. The project started as `kbkit` and is now called `onething`; the 
 - Filter keys: `filters = "filters.conf"` gives the site the same filter keys as the terminal browser. The help already spoke of them, nothing read them.
 - `inboxes` lists the files the capture box may append to; `tab_home` pins the page a tab click opens.
 - Plugins: a `home` hook adds lines on top of the home page; `KB.addKey(key, text, fn)` adds a page key and lists it in the help. The tile and jump code of a folder whose `index.md` a plugin wrote lead there.
+- Fix: the overview tab (📊) lights up on its own pages and has its own colour band; before, no tab was marked there. The sync-conflict banner on the home page is styled. Pictures in table cells no longer shrink to almost nothing.
 - Tabs: a folder folded into another tab keeps its home tile, jump code and companion keys.
 - `mkdeck --help` exits 0.
 - Cleanup: the overview tab no longer reserves names for pages the kit never rendered (`tok`, `bins`, `evals`); a plugin lists its own.

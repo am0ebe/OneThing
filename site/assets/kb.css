@@ -514,6 +514,13 @@ html.kb-touch .md-typeset li.task-list-item:has(> .task-list-control .kb-ck) { c
   text-transform: uppercase; color: var(--kb-ink-muted, #999);
 }
 .md-typeset .kb-recent .kb-sec { margin-top: 0; }
+/* sync-conflict banner on the home page: loud on purpose, a conflict copy = an edit that may get lost */
+.md-typeset .kb-warn { margin: .4rem 0 1rem; padding: .5rem .8rem; border-radius: .5rem; font-size: .75rem;
+  border: 1px solid #e0a100; background: color-mix(in srgb, #e0a100 14%, transparent); }
+.md-typeset .kb-warn ul { margin: .3rem 0 0; }
+.md-typeset .kb-warn code { font-size: .65rem; word-break: break-all; }
+/* pictures in table cells: the automatic table layout shrinks max-width:100% images to almost nothing */
+.md-typeset td img { min-width: 9rem; }
 .md-typeset .kbr-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .md-typeset .kb-tiles {
   display: grid; gap: .55rem; grid-template-columns: repeat(auto-fill, minmax(8.2rem, 1fr));
