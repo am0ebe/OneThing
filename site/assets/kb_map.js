@@ -536,7 +536,7 @@
       else if (act_ === "save") saveEdit();
       else if (act_ === "send") sendNote();
       else if (act_ === "cancel") { mode = ""; fill(); }
-      else if (act_ === "del") { if (!hold()) { var a0 = sel.a; act(tray, { op: "delete" }, "deleted · ↶ undo", function (it) { a0.items.splice(a0.items.indexOf(it), 1); }); } }   // no confirm: undo + journal = the safety net
+      else if (act_ === "del") { if (!hold()) { var a0 = sel.a; act(tray, fresh ? { op: "delete", subs: fresh.sub.filter(function (s) { return /^\s*- /.test(s); }).length } : { op: "delete" }, "deleted · ↶ undo", function (it) { a0.items.splice(a0.items.indexOf(it), 1); }); } }   // no confirm: undo + journal = the safety net
       else if (act_ === "edit" || act_ === "note") { if (!hold()) { mode = act_; fill(); } }
     });
     panel.addEventListener("change", function (e) {

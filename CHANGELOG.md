@@ -34,6 +34,8 @@ First release. The project started as `kbkit` and is now called `onething`; the 
 - `cal`: a date without a year keeps its month of grace across new year (on Jan 5, `@1228` is last week, not next December); `@0229` means the next leap day.
 - Keys: page keys work again right after ticking a checkbox (focus on the box counted as typing); Esc closes the palette and the capture box wherever focus went; a malformed `%` in the address no longer stops the page from starting up.
 - Charts: names taken from your files are escaped in the legend, tooltip and controls.
+- Security: every page now comes with a Content-Security-Policy. Inline scripts run only when they are the kit's own (matched by hash), inline handlers and `javascript:` links never run, and a page can only fetch from its own server. Folders in `html_publish` keep their inline scripts. `ONETHING_CSP=report` only logs, `ONETHING_CSP=off` removes it.
+- Delete: 🗑 on a bullet no longer takes sub-bullets you never saw. The page sends how many it showed; when the file has more by now (someone added a note under the item after the page was built), the server refuses with a 409 and the page asks before it deletes them too.
 - `mkdeck --help` exits 0.
 - Cleanup: the overview tab no longer reserves names for pages the kit never rendered (`tok`, `bins`, `evals`); a plugin lists its own.
 - Site: a folder that is a copy of a sibling project (a git subtree of `pr/<kit>` inside `pr/<app>/<kit>`) is no longer built as duplicate pages. Links into the copy land on the project's own page. Search and the dashboard already skipped these.

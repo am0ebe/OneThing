@@ -146,12 +146,15 @@ def main() -> int:
                     raise
                 br = p.chromium.launch(executable_path=sorted(chrome)[-1], args=["--no-sandbox"])
 
+            csp_v = []                     # every page of the run is watched: one blocked script = the policy broke a feature
+
             def ctx(width, height, phone=False):
                 c = br.new_context(viewport={"width": width, "height": height}, is_mobile=phone, has_touch=phone,
                                    device_scale_factor=2 if phone else 1)
                 pg = c.new_page()
                 errs, bad = [], []
                 pg.on("pageerror", lambda e: errs.append(str(e)))
+                pg.on("console", lambda m: csp_v.append(f"{pg.url[len(B):]}: {m.text[:200]}") if "Content Security Policy" in m.text else None)
                 pg.on("response", lambda r: bad.append(f"{r.status} {r.url[len(B):]}") if r.status >= 400 and r.url.startswith(B)
                       and not r.url.endswith("favicon.ico") else None)
                 return c, pg, errs, bad
@@ -290,6 +293,13 @@ def main() -> int:
             check(small == 0, f"phone: every board tab is a 44 px touch target ({small} smaller)")
             if shots:
                 pg.screenshot(path=str(shots / "board_phone.png"))
+            print("\n[content security policy]")
+            check(not csp_v, f"whole run, desktop + phone: nothing of ours is blocked ({csp_v[:3]})")
+            got = pg.evaluate("""() => { const s = document.createElement('script'); s.textContent = 'window.__p1 = 1'; document.head.appendChild(s);
+                const d = document.createElement('div'); d.innerHTML = '<img src="/nope.png" onerror="window.__p2 = 1"><a href="javascript:window.__p3 = 1">x</a>';
+                document.body.appendChild(d); d.querySelector('a').click();
+                return new Promise(r => setTimeout(() => r([window.__p1, window.__p2, window.__p3]), 700)); }""")
+            check(got == [None, None, None] and len(csp_v) >= 3, f"a script that reaches the page anyway does not run: inline, onerror=, javascript: ({got}, {len(csp_v)} blocks logged)")
             c.close()
             br.close()
     finally:

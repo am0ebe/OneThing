@@ -246,9 +246,18 @@ def move(lines: list, i: int, to: str, today: str) -> tuple:
     return out, {"op": "move", "to": to, "from": cur, "rem": blk, "add": new, "inplace": False, "at": at, "anchor": anchor}
 
 
-def delete(lines: list, i: int) -> tuple:
-    """top-level item -> anchored by section + the item before it · nested bullet -> by the line right above it."""
+def n_subs(lines: list, i: int) -> int:
+    """sub-bullets (any depth) in the block of the bullet at i = what a delete takes along."""
+    return sum(1 for l in lines[i + 1:sub_end(lines, i)] if BULLET_RE.match(l))
+
+
+def delete(lines: list, i: int, subs: int | None = None) -> tuple:
+    """top-level item -> anchored by section + the item before it · nested bullet -> by the line right above it.
+    subs = how many sub-bullets the page showed under it: more in the file now (someone added one after the
+    page was built) -> Miss, never delete a line nobody saw · None = the caller sent no count."""
     j = sub_end(lines, i)
+    if subs is not None and n_subs(lines, i) > subs:
+        raise Miss(f"{n_subs(lines, i) - subs} sub-bullet(s) were added under this item since the page was built: reload, then delete")
     anchor = {"after": lines[i - 1]} if nested(lines[i]) else _anchor(lines, i)
     rec = {"op": "delete", "rem": lines[i:j], "add": [], "inplace": False, "at": i, "anchor": anchor}
     return lines[:i] + lines[j:], rec
@@ -354,7 +363,8 @@ def apply(lines: list, op: str, k: str, d: dict, today: str) -> tuple:
             raise ValueError("no such section")
         out, rec = move(lines, i, to, today)
     elif op == "delete":
-        out, rec = delete(lines, i)
+        subs = d.get("subs")
+        out, rec = delete(lines, i, subs if isinstance(subs, int) and not isinstance(subs, bool) and subs >= 0 else None)
     elif op == "tick":
         out, rec = tick(lines, i, str(d.get("sub", "")), bool(d.get("on")))
     else:

@@ -106,6 +106,7 @@ bin/todo_md.py      the one todo parser: sections, items, spans
 bin/mksite          build: stage -> mkdocs -> verify
 bin/plugins.py      your own build hooks: stage, tabs, assets, page
 bin/kbserve.py      serve + edit API (token, Host check, atomic writes)
+bin/csp.py          the Content-Security-Policy per page: our inline scripts by hash, nothing else
 bin/kbitems.py      one-bullet patches: edit, note, tick, move, delete, undo
 bin/deck_lib.py     scan + gather + render, shared by pages and CLIs
 bin/kbpages.py      today, board, map and dash pages, written into the stage

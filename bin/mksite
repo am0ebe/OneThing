@@ -157,19 +157,7 @@ def conflict_original(rel: str) -> str:
     rel = re.sub(r"\.sync-conflict-[^.]*", "", rel)
     return re.sub(r" \([^)]*conflicted copy[^)]*\)", "", rel)
 
-def _glob_re(pat: str) -> re.Pattern:
-    """glob -> regex: `*` stays inside one path part, `**` crosses parts, `?` is one char."""
-    out, i = "", 0
-    while i < len(pat):
-        if pat.startswith("**", i):
-            out += ".*"; i += 2
-        elif pat[i] == "*":
-            out += "[^/]*"; i += 1
-        elif pat[i] == "?":
-            out += "[^/]"; i += 1
-        else:
-            out += re.escape(pat[i]); i += 1
-    return re.compile(out + r"\Z")
+_glob_re = kitconf.glob_re              # same rule as the server's policy for these folders (csp.raw_page)
 
 def _raw_ok(reldir: Path) -> bool:
     """root-relative dir fully matches an html_publish glob -> its raw html/js/css/json is published."""

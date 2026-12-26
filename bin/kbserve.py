@@ -51,6 +51,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import csp  # noqa: E402
 import kbitems  # noqa: E402
 import kitconf  # noqa: E402
 
@@ -426,6 +427,8 @@ class App:
         self.busy = threading.BoundedSemaphore(4)       # searches at once (each one walks the whole tree)
         self.wlock = threading.Lock()   # ThreadingHTTPServer -> serialize our own md writes
         self.journal = kbitems.Journal(token_file.with_name("kbserve_ops.jsonl"))
+        self.csp = csp.Policies(site)
+        self.csp_mode = os.environ.get("ONETHING_CSP", "enforce").strip().lower()    # enforce · report · off
 
     def token(self) -> str:
         try:
@@ -452,6 +455,9 @@ def make_handler(app: App):
             self.send_header("X-Content-Type-Options", "nosniff")     # no type sniffing · no framing by another
             self.send_header("X-Frame-Options", "SAMEORIGIN")         # site (a hidden click on a checkbox) · no
             self.send_header("Referrer-Policy", "same-origin")        # note path in the Referer of an outside link
+            if app.csp_mode != "off" and b"content-type: text/html" in b"".join(getattr(self, "_headers_buffer", [])).lower():
+                pol = app.csp.for_file(Path(self.translate_path(getattr(self, "path", "/"))))
+                self.send_header("Content-Security-Policy" + ("-Report-Only" if app.csp_mode == "report" else ""), pol)
             super().end_headers()
 
         # ── helpers

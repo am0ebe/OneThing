@@ -16,6 +16,7 @@ Env overrides: ONETHING_ROOT · ONETHING_WORK · ONETHING_HOST · ONETHING_PORT 
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -117,6 +118,23 @@ PROJECTS_DIR = str(CFG["projects_dir"]).strip("/")
 ARCHIVE_DIR = str(CFG["archive_dir"]).strip("/")
 PRIVATE_AREAS = set(CFG["private_areas"])
 HTML_PUBLISH = list(CFG["html_publish"])
+
+
+def glob_re(pat: str) -> re.Pattern:
+    """glob -> regex: `*` stays inside one path part, `**` crosses parts, `?` is one char."""
+    out, i = "", 0
+    while i < len(pat):
+        if pat.startswith("**", i):
+            out += ".*"; i += 2
+        elif pat[i] == "*":
+            out += "[^/]*"; i += 1
+        elif pat[i] == "?":
+            out += "[^/]"; i += 1
+        else:
+            out += re.escape(pat[i]); i += 1
+    return re.compile(out + r"\Z")
+
+
 EDITOR_URL = str(CFG["editor_url"])
 CAL = dict(CFG["cal"] or {})                # calsync settings ([cal] table)
 TAB_ORDER = [str(x).strip("/") for x in CFG["tab_order"] or []]

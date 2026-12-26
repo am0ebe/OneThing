@@ -645,7 +645,7 @@
       if (j.__status !== 200) { KB.toast("not saved: " + (j.err || j.__status)); return; }
       var lines = j.text.split("\n"), i = findBullet(lines, li);
       if (i < 0) { KB.toast("can't pin this bullet in the md -> use ✎ full md"); return; }
-      then(p, lines[i], whichOf(lines, i));
+      then(p, lines[i], whichOf(lines, i), subsOf(lines, i));
     }).catch(function () { KB.toast("server unreachable"); });
   }
   /* twins (`- [ ] tests green` under 2 items): the line's hash names both, so the server refused both (409).
@@ -696,7 +696,20 @@
     });
   }
   function itemDelete(li) {
-    srcLine(li, function (p, line, which) { li.classList.add("kb-moving"); postItem({ p: p, line: line, which: which, op: "delete" }, "🗑 deleted"); });
+    // the delete takes the bullet's whole block -> sub-bullets someone added after this page was built would
+    // go unseen · page count < md count -> ask first · the md count rides along (`subs`), so a line landing
+    // between this read and the POST = 409 on the server
+    srcLine(li, function (p, line, which, n) {
+      var seen = li.querySelectorAll("li").length;
+      if (n > seen && !window.confirm("⚠ " + (n - seen) + " sub-bullet(s) under this one are not on this page yet (added after it was built).\n\nOK = delete them too (↶ undo brings all back) · Cancel = keep, reload first")) { KB.toast("kept: reload to see the new sub-bullets"); return; }
+      li.classList.add("kb-moving"); postItem({ p: p, line: line, which: which, op: "delete", subs: n }, "🗑 deleted");
+    });
+  }
+  /* = kbitems.n_subs: bullets deeper than line i, until the first blank / shallower line */
+  function subsOf(lines, i) {
+    var n = indentOf(lines[i]), c = 0;
+    for (var j = i + 1; j < lines.length && lines[j].trim() && indentOf(lines[j]) > n; j++) if (/^\s*- /.test(lines[j])) c++;
+    return c;
   }
   function lastUndo() {
     var u = dget(UNDO_K);
@@ -1213,5 +1226,5 @@
                     _task: { set: setTask, secs: secsOf, toggle: toggleTask, note: addNote, done: doneMove },
                     _habitTick: habitTick, _lineUrl: lineUrl, _linkRel: linkRel,
                     _item: { edit: itemEdit, del: itemDelete, undo: itemUndo, last: lastUndo },
-                    _which: whichOf, _diskDiff: diskDiff, _save: save, _sendCapture: sendCapture, _mutate: mutate };
+                    _which: whichOf, _subs: subsOf,_diskDiff: diskDiff, _save: save, _sendCapture: sendCapture, _mutate: mutate };
 })();

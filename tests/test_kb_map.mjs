@@ -293,7 +293,8 @@ ok(x.S.calls.at(-1).body.to === "⏳" && x.M.items("demo").find((i) => i.k === "
   "🔵 -> ⏳ via the menu: row now under doing");
 ok(rowOf(x.P, "back one").classList.contains("open"), "its tray follows the row to the new spot");
 clickB(x.W, x.P.querySelector('.kbm-tray [data-act="del"]')); await flush();
-ok(!x.P.querySelector(".kbm-tray .ask") && x.S.calls.at(-1).body.op === "delete" && !x.M.items("demo").some((i) => i.k === "k-b1")
+ok(Number.isInteger(x.S.calls.at(-1).body.subs), `🗑 sends how many sub-bullets the tray showed (subs: ${x.S.calls.at(-1).body.subs}) -> the server refuses when one was added meanwhile`);
+ok(!x.P.querySelector(".kbm-tray .ask") && x.S.calls.at(-1).body.op === "delete" &&!x.M.items("demo").some((i) => i.k === "k-b1")
    && x.M.work().undo === 6 && /deleted · ↶ undo/.test(x.M.work().log), "🗑 deletes at once, no confirm -> row gone · undo entry + ↶ hint");
 key(x.W, "z"); ok(x.S.calls.at(-1).body.op === "delete", "plain z = no undo");
 x.D.body.dispatchEvent(new x.W.KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true })); await flush();

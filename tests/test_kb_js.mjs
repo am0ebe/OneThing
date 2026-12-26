@@ -899,6 +899,8 @@ console.log("[editor: save / capture races · twins · conflict dialog]");
     of("save")[0].fail();
     await settle();
     ok(toasts.some((t) => /unreachable/.test(t)), `the inner save fails (network) -> toast (${toasts.join(" | ") || "silent"})`);
+    const sl = ["## sec", "- parent item", "    - kid shown", "        - grandkid", "", "    - not its kid (blank line before)", "- next"];
+    ok(E._subs(sl, 1) === 2 && E._subs(sl, 2) === 1 && E._subs(sl, 6) === 0, `sub-bullet count the delete sends = bullets deeper than the line, until a blank / shallower line (${E._subs(sl, 1)})`);
   }
 }
 

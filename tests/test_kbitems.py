@@ -133,6 +133,17 @@ def main():
     check("    - kid one" not in out and "        - grandkid" not in out and out[5] == "    - kid two" and nk is None,
           "delete nested = it + its subs, sibling stays")
     check(K.undo(out, rec) == dl, "undo nested delete -> back under the line above")
+    # the page showed 0 subs under `kid one`, the file has 1 now (someone added it) -> refuse
+    kid = dl.index("    - kid one")
+    check(K.n_subs(dl, kid) == 1 and K.n_subs(dl, dl.index("- top a")) == 3, "n_subs = bullets in the block, any depth")
+    check(raises(lambda: ap("delete", "    - kid one", DOC, subs=0), K.Miss), "delete with a stale sub count (page saw 0, file has 1) -> Miss, nothing deleted")
+    late = dl[:kid + 2] + ["        - 💬 note added meanwhile: keep this"] + dl[kid + 2:]
+    check(raises(lambda: K.apply(late, "delete", K.key("    - kid one"), {"subs": 1}, TODAY), K.Miss), "a sub-bullet added after the page read -> Miss")
+    o3, r3, _ = K.apply(late, "delete", K.key("    - kid one"), {"subs": 2}, TODAY)
+    check(len(r3["rem"]) == 3 and K.undo(o3, r3) == late, "count matches -> deletes the block · undo = byte-identical")
+    check(ap("delete", "    - kid one", DOC, subs=5)[0] == out, "fewer subs than the page saw -> still deletes (nothing unseen is lost)")
+    for bad in (True, -1, "1", 1.0, None):
+        check(K.apply(dl, "delete", K.key("    - kid one"), {"subs": bad}, TODAY)[0] == out, f"subs = {bad!r} (not a count) -> ignored")
     out2, _, _ = K.apply(out, "edit", K.key("    - kid two"), {"text": "kid 2"}, TODAY)
     check(K.undo(out2, rec) == L(DOC.replace("    - kid two", "    - kid 2")), "undo nested delete after a sibling edit = still lands right")
     check(raises(lambda: ap("move", "    - kid one", DOC, to="✔️"), ValueError), "move a nested bullet -> refused (top-level todo items only)")
@@ -290,7 +301,10 @@ def main():
             check(st == 200, f"nested {op} over http -> 200")
         t = (root / DP).read_text()
         check("    - kid E\n        - [x] box\n        - 💬 @" in t and "    - kid 2\n" in t, "nested edit + tick + note landed under the kid, sibling intact")
-        st, j = req(base, "/api/item", {"p": DP, "k": kk, "op": "delete"})
+        st, j = req(base, "/api/item", {"p": DP, "k": kk, "op": "delete", "subs": 1})
+        check(st == 409 and "sub-bullet" in j.get("err", "") and (root / DP).read_text() == t,
+              f"delete over http with a stale sub count (page saw 1, file has 2) -> 409, file untouched ({st})")
+        st, j = req(base, "/api/item", {"p": DP, "k": kk, "op": "delete", "subs": 2})
         ids.append(j.get("id"))
         check(st == 200 and (root / DP).read_text() == "# doc\n- top\n    - kid 2\n", "nested delete over http = kid + its subs")
         for rid in reversed(ids):
