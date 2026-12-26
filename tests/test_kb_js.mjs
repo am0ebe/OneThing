@@ -552,6 +552,33 @@ console.log("\n[☐ toggle]");
   const b = await run("1700000500000000000", 1700000000);
   ok(!b.calls.some(c => /api\/save/.test(c[0])) && b.calls.some(c => /api\/rebuild/.test(c[0])) && !b.box.checked,
      "src changed since build -> no save · rebuild + reload · box unchanged");
+
+  // two quick ticks: a stateful fake server with slow replies and the real 409 rule
+  let disk = "## 👀\n- [ ] 🙋 look at it\n- [ ] 🤖 ran\n", mt = 1700000000, calls = [];
+  const w = makeDom(NOTES, "../", (w) => {
+    w.document.body.insertAdjacentHTML("beforeend", '<article class="md-content__inner md-typeset"><h2>👀</h2><ul class="task-list">' +
+      ["🙋 look at it", "🤖 ran"].map(t => `<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled><span class="task-list-indicator"></span></label> ${t}</li>`).join("") + "</ul></article>");
+    const e = w.KB_IDX.find(x => x.u === "home/notes_home.html"); e.s = "home/notes_home.md"; e.m = mt;
+    w.localStorage.setItem("kb_token", "t");
+    w.fetch = (u, o) => new Promise(res => setTimeout(() => {
+      u = String(u); calls.push(u); let st = 200, j = { build: 1, building: false };
+      if (/api\/ping/.test(u)) j = { ok: 1, edit: true, build: 1 };
+      else if (/api\/src/.test(u)) j = { text: disk, mtime: mt + "000000000" };
+      else if (/api\/save/.test(u)) {
+        const b = JSON.parse(o.body);
+        if (b.mtime !== mt + "000000000") { st = 409; j = { err: "conflict", mtime: mt + "000000000", text: disk }; }
+        else { disk = b.text; mt += 7; j = { ok: 1, mtime: mt + "000000000", build: 2 }; }
+      }
+      res({ ok: st === 200, status: st, json: () => Promise.resolve(j) });
+    }, 15));
+  });
+  w.eval(editJs);
+  await new Promise(r => setTimeout(r, 90));
+  const bx = [...w.document.querySelectorAll("li.task-list-item input")];
+  bx[0].click(); bx[1].click();
+  await new Promise(r => setTimeout(r, 300));
+  ok(disk === "## 👀\n- [x] 🙋 look at it\n- [x] 🤖 ran\n" && bx.every(b => b.checked) && !calls.some(u => /api\/rebuild/.test(u)),
+     "two quick ticks -> both land in the md, no false 'changed on disk' reload");
 }
 
 // ── 6. help on k (scroll · Tab pick) · C-] · text hits banded per file · hit stepping ──

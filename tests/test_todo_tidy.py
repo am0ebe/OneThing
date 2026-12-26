@@ -59,6 +59,12 @@ with tempfile.TemporaryDirectory() as tmp:
        and t.index("✔️ step (sub") < t.index("## 🔵"))
     a2 = run("--apply")
     ck("apply again = idempotent (0 moved)", "0 fully-ticked" in a2.stdout)
+    real, link = H / "real.md", G / "home/todo_home.md"
+    for txt in ("## 👀\n- a\n    - [x] 🤖 ok\n## ✔️\n", "## ⏳\n- ✔️ b\n## ✔️\n"):
+        real.write_text(txt); link.unlink(); link.symlink_to(real); ino = real.stat().st_ino
+        r = run("--apply")
+        ck(f"write = temp + rename, a symlinked todo stays a link ({txt.split(chr(10))[1]})", r.returncode == 0 and real.read_text() != txt
+           and link.is_symlink() and real.stat().st_ino != ino and not list(H.glob(".real.md*")))
     q = run("-q")
     ck("-q: counts only", "ticked" in q.stdout or "moved" in q.stdout or "dry" in q.stdout)
     h = subprocess.run([str(BIN / "todo_tidy"), "--help"], capture_output=True, text=True)

@@ -46,6 +46,12 @@ def priv(f):
         return False
 
 
+def write_md(f, lines):
+    """temp file + rename (a sync client never ships half a file) · a symlinked todo stays a link."""
+    from kbserve import write_atomic                 # lazy: a dry run does not need the server module
+    write_atomic(f.resolve(), "\n".join(lines))
+
+
 sections = todo_md.sections    # -> [(moji or None, header idx or -1, end idx excl)]
 items = todo_md.spans          # (lines, a, b) -> [(i, j)] = item + its indented subs
 sec = todo_md.find             # (lines, moji) -> (header idx, end idx) or None
@@ -84,7 +90,7 @@ def tidy(f, apply, today):
         blocks = [lines[i:j] for i, j in done]
         for i, j in reversed(done):
             del lines[i:j]
-        f.write_text("\n".join(put_done(lines, blocks, today)))
+        write_md(f, put_done(lines, blocks, today))
     return msgs, len(its) - len(done)
 
 
@@ -111,7 +117,7 @@ def stray(f, apply, today):
             blocks.append(b)
         for i, j in sorted(hits, reverse=True):
             del lines[i:j]
-        f.write_text("\n".join(put_done(lines, blocks, today)))
+        write_md(f, put_done(lines, blocks, today))
     return msgs
 
 

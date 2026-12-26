@@ -36,6 +36,8 @@ First release. The project started as `kbkit` and is now called `onething`; the 
 - Charts: names taken from your files are escaped in the legend, tooltip and controls.
 - Security: every page now comes with a Content-Security-Policy. Inline scripts run only when they are the kit's own (matched by hash), inline handlers and `javascript:` links never run, and a page can only fetch from its own server. Folders in `html_publish` keep their inline scripts. `ONETHING_CSP=report` only logs, `ONETHING_CSP=off` removes it.
 - Editor: when a move or delete could not be saved, the row goes back to where it was instead of staying faded at its new spot.
+- Editor: two checkboxes ticked in quick succession are both saved. Before, the second one read the file while the first save was still in flight and reported a false "changed on disk".
+- `tidy`: a todo file is written to a temp file and renamed, so a sync client never picks up half of it; a symlinked todo stays a link.
 - `cal`: two todo lines with the same title on different dates are two appointments. Before, the last line won and the first one's event was moved to the second date. When it is unclear which line belongs to which event, neither side is touched and the run says so.
 - Delete: 🗑 on a bullet no longer takes sub-bullets you never saw. The page sends how many it showed; when the file has more by now (someone added a note under the item after the page was built), the server refuses with a 409 and the page asks before it deletes them too.
 - `mkdeck --help` exits 0.

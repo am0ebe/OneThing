@@ -1021,6 +1021,10 @@
       else location.reload();
     }).catch(function () { location.reload(); });
   }
+  /* One md write at a time per page: tick 2 used to read the md while tick 1's save was in flight -> mtime differs
+     -> a false "changed on disk" + reload. Each job ends (caught) before the next one reads. */
+  var turn = Promise.resolve();
+  function inTurn(job) { var r = turn.then(job); turn = r.catch(function () {}); return r; }
   function toggleTask(box) {
     var p = srcOf(), li = box.closest("li"), ent = KB.entryFor(KB.REL), on = box.checked;   // click already flipped it = the wish
     if (!p || !li || !ent) return;
@@ -1028,7 +1032,7 @@
     var key = bkey(li);
     box.checked = !on; li.classList.add("kb-ck-busy");
     var done = function (msg) { li.classList.remove("kb-ck-busy"); if (msg) KB.toast(msg); };
-    api("src?p=" + encodeURIComponent(p)).then(function (j) {
+    inTurn(function () { return api("src?p=" + encodeURIComponent(p)).then(function (j) {
       if (j.__status === 401) { try { localStorage.removeItem("kb_token"); } catch (e) {} done("token rejected — click again"); return; }
       if (j.__status !== 200) { done("can't read the md: " + (j.err || j.__status)); return; }
       if (secsOf(j.mtime) !== String(ent.m)) { done(); staleReload("⚠ " + p.split("/").pop() + " changed since this page was built"); return; }
@@ -1050,7 +1054,7 @@
         }
         done((on ? "☑ " : "☐ ") + "saved ✔");
       });
-    }).catch(function () { box.checked = !on; done("server unreachable"); });
+    }).catch(function () { box.checked = !on; done("server unreachable"); }); });
   }
   /* ── 💬 annotate 1 bullet: note = first child of THAT line, never the parent's block end
      (after all siblings it would read as "under all items") -> `<indent+4>- 💬 <note>` */
@@ -1064,7 +1068,7 @@
     var p = srcOf(), ent = KB.entryFor(KB.REL);
     li.classList.add("kb-ck-busy");
     var done = function (msg) { li.classList.remove("kb-ck-busy"); if (msg) KB.toast(msg); };
-    return api("src?p=" + encodeURIComponent(p)).then(function (j) {
+    return inTurn(function () { return api("src?p=" + encodeURIComponent(p)).then(function (j) {
       if (j.__status !== 200) { done("can't read the md: " + (j.err || j.__status)); return false; }
       if (secsOf(j.mtime) !== String(ent.m)) { done(); staleReload("⚠ " + p.split("/").pop() + " changed since this page was built (note kept: retype after reload)"); return false; }
       var lines = j.text.split("\n"), i = findBullet(lines, key);
@@ -1086,7 +1090,7 @@
         }
         done(note ? "💬 saved ✔ (box ☐)" : "☐ saved ✔"); return true;
       });
-    }).catch(function () { done("server unreachable — note kept in the field"); return false; });
+    }).catch(function () { done("server unreachable — note kept in the field"); return false; }); });
   }
   /* ── box ☐ <-> ☑ + feedback button on the right · like a doc-margin comment / inline review form:
      small grey outline bubble at the row's right edge (touch: always there, no hover) -> field right under THAT
