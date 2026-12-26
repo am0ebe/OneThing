@@ -464,25 +464,35 @@
   }
   function srcOf() { var e = KB.entryFor(KB.REL); return e && e.s; }
   function editable() { var a = KB.api(); return !!(a && a.edit && srcOf() && KB.token()); }
-  function mutate(li, fn, done) {                  // fn(lines, blk) -> lines | error string
-    var p = srcOf(), el = li; li = bkey(li);
+  /* the row fades / jumps before the save answers -> a save that failed must put it back, or the page shows a
+     move the md never got · hold(li) remembers the spot, the returned function restores it */
+  function hold(li) {
+    var up = li && li.parentNode, nx = li && li.nextSibling;
+    return function () {
+      if (!li || !li.classList) return;
+      li.classList.remove("kb-moving");
+      if (up && li.parentNode !== up || nx !== li.nextSibling) up.insertBefore(li, nx && nx.parentNode === up ? nx : null);
+    };
+  }
+  function mutate(li, fn, done, undo) {            // fn(lines, blk) -> lines | error string · undo() = nothing was saved
+    var p = srcOf(), el = li; li = bkey(li); undo = undo || function () {};
     (function attempt(retry) {
       api("src?p=" + encodeURIComponent(p)).then(function (j) {
-        if (j.__status !== 200) { KB.toast("can't read the md: " + (j.err || j.__status)); return; }
+        if (j.__status !== 200) { undo(); KB.toast("can't read the md: " + (j.err || j.__status)); return; }
         var lines = j.text.split("\n"), i = findBullet(lines, li);
-        if (i < 0) { KB.toast("can't pin that bullet down — opening the editor"); open(p, el); return; }
+        if (i < 0) { undo(); KB.toast("can't pin that bullet down — opening the editor"); open(p, el); return; }
         var blk = cut(lines, i);
         while (blk.length && !blk[blk.length - 1].trim()) blk.pop();
         var out = fn(lines, blk);
-        if (typeof out === "string") { KB.toast(out); return; }
+        if (typeof out === "string") { undo(); KB.toast(out); return; }
         return api("save", { method: "POST", headers: { "Content-Type": "application/json" },   // returned: a failed save reaches the catch below
                       body: JSON.stringify({ p: p, text: out.join("\n"), mtime: j.mtime }) }).then(function (s) {
           if (s.__status === 409 && retry) { attempt(false); return; }
-          if (s.__status !== 200) { KB.toast("not saved: " + (s.err || s.__status)); return; }
+          if (s.__status !== 200) { undo(); KB.toast("not saved: " + (s.err || s.__status)); return; }
           KB.toast(done + " · rebuilding…", 4000);
           waitRebuild(s.build, function (m) { KB.toast(m, 5000); });
         });
-      }).catch(function () { KB.toast("server unreachable"); });
+      }).catch(function () { undo(); KB.toast("server unreachable"); });
     })(true);
   }
 
@@ -612,8 +622,8 @@
               : '<div class="kbm-tip">tip: hold + drag a bullet to move it anywhere</div>') + "</div>";
     Array.prototype.forEach.call(bm.querySelectorAll(".kbm-sec"), function (b) {
       b.addEventListener("click", function () {
-        var s = secs[+b.dataset.i]; closeMenu(); li.classList.add("kb-moving");
-        mutate(li, function (lines, blk) { return intoSection(lines, blk, s, false); }, "-> " + s);
+        var s = secs[+b.dataset.i], back = hold(li); closeMenu(); li.classList.add("kb-moving");
+        mutate(li, function (lines, blk) { return intoSection(lines, blk, s, false); }, "-> " + s, back);
       });
     });
     bm.querySelector('[data-a="note"]').addEventListener("click", function () { commentBox(li); });
@@ -702,7 +712,9 @@
     srcLine(li, function (p, line, which, n) {
       var seen = li.querySelectorAll("li").length;
       if (n > seen && !window.confirm("⚠ " + (n - seen) + " sub-bullet(s) under this one are not on this page yet (added after it was built).\n\nOK = delete them too (↶ undo brings all back) · Cancel = keep, reload first")) { KB.toast("kept: reload to see the new sub-bullets"); return; }
-      li.classList.add("kb-moving"); postItem({ p: p, line: line, which: which, op: "delete", subs: n }, "🗑 deleted");
+      var back = hold(li);
+      li.classList.add("kb-moving");
+      postItem({ p: p, line: line, which: which, op: "delete", subs: n }, "🗑 deleted").then(function (r) { if (!r || r.__status !== 200) back(); });
     });
   }
   /* = kbitems.n_subs: bullets deeper than line i, until the first blank / shallower line */
@@ -892,14 +904,15 @@
       if (s.blk) { commentBox(s.li); return; }
       if (!s.drag) { menu(s.li); return; }
       if (!d) return;
+      var back = hold(s.li);
       s.li.classList.add("kb-moving");
       if (d.tagName === "LI") {
         var dk = bkey(d);
-        mutate(s.li, function (lines, blk) { return afterBullet(lines, blk, dk); }, "moved");
+        mutate(s.li, function (lines, blk) { return afterBullet(lines, blk, dk); }, "moved", back);
         d.after(s.li);                             // optimistic: show it there right away (keys are already snapshotted)
       } else {
         var head = norm(d.textContent);
-        mutate(s.li, function (lines, blk) { return intoSection(lines, blk, head, true); }, "-> " + head);
+        mutate(s.li, function (lines, blk) { return intoSection(lines, blk, head, true); }, "-> " + head, back);
       }
     }, { passive: false });
     document.addEventListener("touchcancel", function () { clearTgt(); end(); });
@@ -1226,5 +1239,5 @@
                     _task: { set: setTask, secs: secsOf, toggle: toggleTask, note: addNote, done: doneMove },
                     _habitTick: habitTick, _lineUrl: lineUrl, _linkRel: linkRel,
                     _item: { edit: itemEdit, del: itemDelete, undo: itemUndo, last: lastUndo },
-                    _which: whichOf, _subs: subsOf,_diskDiff: diskDiff, _save: save, _sendCapture: sendCapture, _mutate: mutate };
+                    _which: whichOf, _subs: subsOf, _hold: hold, _diskDiff: diskDiff, _save: save, _sendCapture: sendCapture, _mutate: mutate };
 })();

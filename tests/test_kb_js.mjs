@@ -899,6 +899,21 @@ console.log("[editor: save / capture races · twins · conflict dialog]");
     of("save")[0].fail();
     await settle();
     ok(toasts.some((t) => /unreachable/.test(t)), `the inner save fails (network) -> toast (${toasts.join(" | ") || "silent"})`);
+    // a failed save puts the row back (it fades / moves before the answer)
+    for (const status of [500, 200]) {
+      const b = boot(), d = b.w.document, ul = d.createElement("ul");
+      ul.innerHTML = "<li id=A>x</li><li id=B>y</li>"; d.body.appendChild(ul);
+      const A = d.getElementById("A"), back = b.E._hold(A);
+      A.classList.add("kb-moving"); d.getElementById("B").after(A);
+      b.E._mutate({ want: "x", sec: "" }, (lines, blk) => lines.concat(blk), "moved", back);
+      await settle();
+      b.of("src")[0].ok(200, { text: "- x\n- y\n", mtime: "1" });
+      await settle();
+      b.of("save")[0].ok(status, { err: "disk full", mtime: "2", build: 1 });
+      await settle();
+      const now = [...ul.children].map((x) => x.id).join("");
+      ok(status === 200 ? now === "BA" : now === "AB" && !A.classList.contains("kb-moving"), `save ${status} -> the row ${status === 200 ? "stays at its new spot" : "is back where it was, not faded"} (${now})`);
+    }
     const sl = ["## sec", "- parent item", "    - kid shown", "        - grandkid", "", "    - not its kid (blank line before)", "- next"];
     ok(E._subs(sl, 1) === 2 && E._subs(sl, 2) === 1 && E._subs(sl, 6) === 0, `sub-bullet count the delete sends = bullets deeper than the line, until a blank / shallower line (${E._subs(sl, 1)})`);
   }
