@@ -248,6 +248,8 @@ def test_home_nav_assets():
     mksite.gen_homepage()
     home = (mksite.STAGE / "index.md").read_text()
     check("Test Notes" in home and 'id="kb-recent"' in home, "home carries the configured title + recent slot")
+    check(home.startswith('---\ntitle: home\nhide:\n  - toc\n  - navigation\n---\n\n<h1 class="kb-sr">Test Notes</h1>\n'),
+          "home front matter is closed, no side columns; the browser tab says `home - <title>`, not the title twice")
     check('data-code="home"' in home and 'data-code="learn"' in home and "kb-tile-e" in home, "area tiles")
     check('href="pr/garden/todo_garden.html"' in home, "project tile lands on its todo file")
     check('data-code="bike"' in home and "kb-arch" in home, "parked project tile under the archive heading")

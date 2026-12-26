@@ -543,7 +543,8 @@ def gen_homepage():
     """Home = straight tiles (no blurb): emoji · code (label = hover). Recently visited
     sits on top as a compact list (kb.js fills #kb-recent)."""
     # the hidden h1 stops Material auto-inserting a big page-title heading above the tiles
-    L = ["---", f"title: {json.dumps(TITLE, ensure_ascii=False)}", "hide:", "  - toc", "  - navigation", "---", "",
+    # browser tab = "home - <site title>" (with the site title here it stood there twice)
+    L = ["---", "title: home", "hide:", "  - toc", "  - navigation", "---", "",
          f'<h1 class="kb-sr">{html.escape(TITLE)}</h1>', "",
          *_plugin_home(), '<div id="kb-recent" class="kb-recent"></div>', ""]
     if CONFLICTS:           # not published (duplicate pages) -> the original links, the copy is named
