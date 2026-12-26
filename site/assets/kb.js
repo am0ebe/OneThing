@@ -426,8 +426,9 @@
      text = every line of every file (kbserve /api/grep, else lazy kb_text.js) · area · page
      scopes: 🌐 all (names · text) · 📂 area = current area / pr (names + text) · 📄 this file
      page keys: / all · A area · ^F / * this file · Tab cycles in the box */
-  var MODES = [["name", "🌐 names + dirs"], ["text", "🌐 text · all"], ["area", "📂 area"], ["page", "📄 this file"]];
-  function modes() { return MODES; }
+  var MODES = [["name", "🌐 names + dirs"], ["text", "🌐 text · all"], ["area", "📂 area"], ["page", "📄 this file"], ["rag", "🧠 meaning"]];
+  function hasRag() { return !!(API && API.rag); }  // a plugin on the server answers by meaning (`serve` hook) -> 5th mode, else hidden
+  function modes() { return MODES.filter(function (m) { return m[0] !== "rag" || hasRag(); }); }
   var mode = "name", modesEl;
   function build() {
     ov = document.createElement("div"); ov.id = "kbp-overlay";
@@ -445,11 +446,14 @@
     input.addEventListener("keydown", paletteKey);
   }
   var PH = { name: "find: title · path · dir · 🔎 emoji · jump code", text: "grep every file — words on 1 line",
-             area: "find in " + COMP_KEY + " — names + text", page: "find in this file" };
+             area: "find in " + COMP_KEY + " — names + text", page: "find in this file",
+             rag: "ask by meaning, any words: what did I decide about the roof?" };
   function setMode(m) {
+    if (m === "rag" && !hasRag()) m = "name";
     mode = m;
     Array.prototype.forEach.call(modesEl.children, function (b) {
       b.classList.toggle("on", b.dataset.m === m);
+      if (b.dataset.m === "rag") b.hidden = !hasRag();
       if (b.dataset.m === "area") b.textContent = "📂 " + COMP_KEY;
     });
     input.placeholder = PH[m];
@@ -567,6 +571,30 @@
           .catch(function () { if (seq === textSeq) local(); });
       } else local();
     }, 160);
+  }
+  /* by meaning: the server ranks -> keep its order (no regroup by file) · w = words to land on (the question's own
+     words need not be on the page) · an answer takes 0.3-3 s -> longer pause before asking, 3+ characters */
+  var ragT = 0;
+  function refreshRag(q) {
+    clearTimeout(ragT);
+    var seq = ++textSeq;
+    if (q.length < 3) { view = []; results.innerHTML = '<li class="kbp-empty">type 3+ characters: a question or a fact, any words</li>'; return; }
+    ragT = setTimeout(function () {
+      results.innerHTML = '<li class="kbp-empty">🧠 thinking…</li>';
+      window.fetch(toRoot("api/rag?q=" + encodeURIComponent(q)), { cache: "no-store" })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (seq !== textSeq) return;
+          if (j.err) { results.innerHTML = '<li class="kbp-empty">🧠 ' + esc(j.err) + "</li>"; return; }
+          view = nameHits(q.toLowerCase().split(/\s+/), 3).concat((j.hits || []).map(function (h) {
+            var e = entryFor(h.u) || { t: h.u, e: "" };
+            return { u: h.u, t: e.t, e: e.e, n: h.n, snip: h.l || "", p: h.u.replace(/\.html$/, "") + ":" + h.n,
+                     hl: h.w || "", h: h.h, c: h.c, sc: h.sc };
+          }));
+          render([]);
+        })
+        .catch(function () { if (seq === textSeq) results.innerHTML = '<li class="kbp-empty">🧠 the server did not answer</li>'; });
+    }, 450);
   }
   function inArea(it) {                             // name / dir row lives under the current area / pr
     var k = COMP_KEY + "/";
@@ -741,6 +769,7 @@
       render(toks); return;
     }
     if (mode === "text") { refreshText(q, toks, undefined, nameHits(toks, 3)); return; }
+    if (mode === "rag") { refreshRag(q); return; }
     if (mode === "area") {
       var pool0 = IDX.concat(dirs()).filter(inArea), nm = [];
       if (!toks.length) { view = pool0.slice(0, 60); render(toks); return; }

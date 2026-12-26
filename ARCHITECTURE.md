@@ -81,6 +81,8 @@ flowchart LR
   in the nav and load their js and css, `home` adds lines on top of the home page, `page` changes
   one page's markdown at render time. A plugin's js can add keys with `KB.addKey`. They
   see the staged copy only. A plugin that raises is named and skipped, the build goes on.
+  Two more hooks are for the server: `serve` brings a search by meaning, a command after each
+  rebuild and read-only second sites; `sources` names the md in a dot-folder behind a staged page.
 - **The write path** goes the other way: the browser sends "change this line", `kbitems`
   checks the line still has the same content (else HTTP 409, reload), patches the file and
   journals the change for undo. Then the site rebuilds.
@@ -94,6 +96,8 @@ flowchart LR
 - The token is only re-handed to a browser on the same machine that reaches the server by a
   known name (localhost, its own address, or a name in `serve_names`), so a web page that
   re-points its DNS at your machine cannot read it.
+- A plugin's `trust` function may extend that to callers it can identify, or say no to one the kit
+  would trust. The known-name and same-origin checks stay in front of it; an error in it means no.
 - For a phone away from home, put the machine on a private network (a VPN such as
   WireGuard or a mesh VPN) instead of opening the port to the internet.
 
@@ -105,7 +109,7 @@ bin/kitconf.py      reads onething.toml (the only place your layout lives)
 bin/tags.py         every symbol: sections, modifiers, owner marks
 bin/todo_md.py      the one todo parser: sections, items, spans
 bin/mksite          build: stage -> mkdocs -> verify
-bin/plugins.py      your own build hooks: stage, tabs, assets, home, page
+bin/plugins.py      your own hooks: stage, tabs, assets, home, page (build) · sources, serve (server)
 bin/kbserve.py      serve + edit API (token, Host check, atomic writes)
 bin/csp.py          the Content-Security-Policy per page: our inline scripts by hash, nothing else
 bin/kbitems.py      one-bullet patches: edit, note, tick, move, delete, undo

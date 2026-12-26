@@ -66,8 +66,11 @@ def stage(ctx):
 def tabs(ctx):
     return [("📈 stats", "stats.md"), ("👻 ghost", "nope.md"), ("📈 again", "stats.md"), ("☀️ my today", "today.md")]
 
+def sources(ctx):
+    return {"deep/x/page.md": ".conf/deep.md", "stats.md": ".conf/gone.md"}
+
 def assets(ctx):
-    return [ctx.here / "stats.css", ctx.here / "stats.js", ctx.here / "notes.txt", ctx.here / "missing.css"]
+    return [ctx.here / "stats.css",ctx.here / "stats.js", ctx.here / "notes.txt", ctx.here / "missing.css"]
 
 def home(ctx):
     return ['<a class="my-pin" href="stats.html">stats %s</a>' % (ctx.stage / "stats.md").is_file()]
@@ -125,6 +128,7 @@ def w(rel, text, base=SRC):
 def make_fixture():
     w("home/todo_home.md", "# home\n\n## ⏳\n- 🙋 fix the shelf\n")
     w("home/notes_home.md", "# home notes\n\nplain text\n")
+    w(".conf/deep.md", "# deep page\n")
     w("health/todo_health.md", "# health\n\n## 🔵\n- 🙋 secret symptom\n")
     w("good.py", GOOD, PLUG)
     w("broken.py", "def stage(ctx:\n", PLUG)                        # syntax error
@@ -210,7 +214,9 @@ def test_mksite_wiring():
     pages = json.loads(idx.split("window.KB_META=")[1].split(";\n")[0])["pages"]
     check("stats.html" in pages, f"search index: the plugin tab is a meta page ({pages})")
     ent = next(e for e in json.loads(idx.split("window.KB_IDX=")[1].split(";\n")[0]) if e["u"] == "stats.html")
-    check(ent["s"] == "", "a plugin page has no source file -> never offered for in-place edit")
+    check(ent["s"] == "", "a plugin page has no source file -> never offered for in-place edit (its named md is not there either)")
+    ent = next(e for e in json.loads(idx.split("window.KB_IDX=")[1].split(";\n")[0]) if e["u"] == "deep/x/page.html")
+    check(ent["s"] == ".conf/deep.md" and ent.get("h") == [1], f"`sources` names its md -> editable like a note, heading lines too ({ent['s']})")
     cj = json.loads((mksite.WORK / plugins.CTX_JSON).read_text())
     check(cj["root"] == str(SRC) and cj["stage"] == str(st) and cj["config"]["title"] == "Plugin Notes"
           and os.environ[plugins.CTX_ENV] == str(mksite.WORK / plugins.CTX_JSON)
@@ -240,7 +246,7 @@ def test_build():
     check("plugins: 2 loaded" in out and "2 page(s) added · 1 replaced" in out and "plugin plug: 3 pages" in out,
           "the build says what the plugins did (loaded · added · replaced · their own log line)")
     stats = (site / "stats.html").read_text() if (site / "stats.html").is_file() else ""
-    check("from the plugin, root has 3 md" in stats, "plugin page built")
+    check("from the plugin, root has 4 md" in stats, "plugin page built")
     check('href="assets/plugin/stats.css' in stats and 'src="assets/plugin/stats.js' in stats
           and (site / "assets" / "plugin" / "stats.js").is_file(), "plugin css + js loaded on the page and shipped")
     check("📈 stats" in stats and 'href="stats.html"' in (site / "today.html").read_text(),
@@ -254,7 +260,7 @@ def test_build():
           and "PLUGIN-BANNER" not in (mksite.STAGE / "home" / "notes_home.md").read_text(),
           "page hook changes neither the source file nor the staged copy (render time only)")
     r = subprocess.run([sys.executable, str(BIN / "plugins.py")], capture_output=True, text=True, env=env)
-    check(r.returncode == 1 and "✔" in r.stdout and "good.py  stage · tabs · assets · home · page" in r.stdout
+    check(r.returncode == 1 and "✔" in r.stdout and "good.py  stage · tabs · assets · home · page · sources" in r.stdout
           and r.stdout.count("✗") == 2, f"`onething plugins`: lists each file with its hooks, rc 1 while one does not load ({r.stdout.strip()[:60]}…)")
     env[plugins.ENV] = ""
     r = subprocess.run([sys.executable, str(BIN / "mksite"), "--no-verify", "--quiet"], capture_output=True, text=True, env=env)

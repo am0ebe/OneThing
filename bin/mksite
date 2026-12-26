@@ -459,6 +459,11 @@ def _plugin_home() -> list:
             PLUGINS.warn(f"{f.name}: home() must return a list of lines, ignored")
     return out
 
+def _plugin_sources() -> dict:
+    """`sources(ctx)` of every plugin: staged page -> the md it was made from, only those that are there now."""
+    got = PLUGINS.sources(_plugins(), _ctx())
+    return {page: src for page, src in got.items() if (STAGE / page).is_file() and PLUGINS.source_file(ROOT, src)}
+
 def _plugin_assets() -> list:
     """js / css files the plugins ship -> copied to assets/plugin/, loaded on every page (after the kit's own)."""
     out = []
@@ -725,13 +730,14 @@ def gen_assets():
     adir.mkdir(parents=True, exist_ok=True)
     idx, text, fresh = [], [], []
     added = _added_times()
+    srcs = _plugin_sources()
     for md in sorted(STAGE.rglob("*.md")):
         rel = md.relative_to(STAGE)
         if rel.parts and rel.parts[0] in ("assets", "theme"):
             continue
         title = _title_of(md)
         body = ""
-        src = str(rel) if (ROOT / rel).exists() else ""    # editable source (empty for generated pages)
+        src = str(rel) if (ROOT / rel).exists() else srcs.get(rel.as_posix(), "")    # editable source (empty for generated pages)
         if rel != Path("index.md") and src:
             body = md.read_text(encoding="utf-8", errors="replace")
             text.append([_html_url(rel), body])
@@ -1515,6 +1521,8 @@ def _src_mtime() -> float:
             best = max(best, p.stat().st_mtime)
         except OSError:                                       # raced delete / odd entry
             pass
+    for src in _plugin_sources().values():                    # a dot-folder md a plugin shows as a page
+        best = max(best, (ROOT / src).stat().st_mtime)
     return best
 
 def _restage(prev_set: list[str]) -> list[str]:

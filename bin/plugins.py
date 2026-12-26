@@ -24,6 +24,22 @@ A plugin is one python file. Every hook is optional:
     def page(ctx, rel, markdown, meta):  # every page right before it is rendered -> the markdown to render
         return markdown
 
+    def sources(ctx):                    # a page you staged from a file the build skips (a dot-folder): page -> its md
+        return {"week/week.md": ".conf/week.md"}     # -> that page can be edited, ticked and searched like any other
+
+    def serve(ctx):                      # what `onething serve` gets on top, asked once at server start · every key is optional
+        return {
+            "search": find,              # find(question, under) -> hits, best first: the "by meaning" mode of the search box
+            "search_ready": is_ready,    # -> False hides that mode (no index yet) · asked on every page load, keep it cheap
+            "after_build": ["my-indexer", "-q"],       # a command, run in the background after every rebuild
+            "mounts": {"pub": folder},   # /pub/ = a second built site, read-only · a path, or a function -> path or None (= 404)
+            "search_pages": ["wiki/*.md"],             # staged pages of yours that full-text search covers too
+            "trust": is_mine,            # is_mine(ip, headers) -> True: hand this caller the edit token without the
+        }                                #   one-time link · False: never · None: the kit decides (same machine only)
+
+A hit: {"u": page url, "s": md path, "n": line, "l": the line} · optional "h": [parent headings], "c": [first line
+no, [lines around it]], "w": words to land on, "sc": score.
+
 ctx: root (your notes) · stage (the copy that gets built) · work · here (the plugin's folder) ·
      config (onething.toml as a dict) · log(text)
 
@@ -31,8 +47,12 @@ A plugin's js can add keys: KB.addKey("w", "open my week page", function () { KB
 (shown in the `h` help; a key the kit uses itself is refused, a filter key of the same name gives way).
 
 Rules:
-  * A plugin that raises is named in the build output and skipped. The build goes on.
+  * A plugin that raises is named in the build output and skipped. The build goes on, the server too.
   * `stage` and `page` only ever see the staged copy: nothing a plugin does reaches your notes.
+  * `sources` opens exactly the files it names (*.md inside your notes folder, no symlink on the way), nothing else.
+  * `trust` decides who may edit your notes: say True only for an identity you can check (a VPN that names the peer),
+    never for an address range or a header the caller can write. One False wins over any True; one that raises = no.
+  * What `serve` adds is readable by whoever can reach the server, like the pages. Search answers may quote private areas.
   * A plugin is your own code and runs with your rights, like a shell script you call. Only list files you trust.
   * Private areas: the kit keeps their text off its own pages. What a plugin writes is up to the plugin.
 
@@ -44,13 +64,14 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import sys
 from pathlib import Path
 
-ENV = "ONETHING_PLUGINS"                 # os.pathsep-joined absolute paths · mksite exports it for the mkdocs hook
+ENV ="ONETHING_PLUGINS"                 # os.pathsep-joined absolute paths · mksite exports it for the mkdocs hook
 CTX_ENV = "ONETHING_PLUGIN_CTX"          # path of the json below · mksite writes + exports it when a plugin loaded
 CTX_JSON = "plugin_ctx.json"             # <work>/plugin_ctx.json: root · stage · work · config, for the mkdocs process
-HOOKS = ("stage", "tabs", "assets", "home", "page")
+HOOKS = ("stage", "tabs", "assets", "home", "page", "sources", "serve")
 
 
 class Ctx:
@@ -133,6 +154,133 @@ def pipe(mods, ctx: Ctx, rel: str, markdown: str, meta: dict) -> str:
         if isinstance(got, str):
             markdown = got
     return markdown
+
+
+def source_file(root: Path, rel, must_exist: bool = True) -> Path | None:
+    """`rel` (from a `sources` hook) -> the md it names, else None: inside root, *.md, a real file, and no symlink
+    on the way. Dot-folders are fine here, that is the point; everything else is the same fence as for any note."""
+    if not isinstance(rel, str) or not rel.endswith(".md") or "\x00" in rel or "\\" in rel or rel.startswith("/"):
+        return None
+    cur = Path(root)
+    for part in rel.split("/"):
+        if part in ("", ".", ".."):
+            return None
+        cur = cur / part
+        if cur.is_symlink():
+            return None
+    return cur if cur.is_file() or not (must_exist or cur.exists()) else None
+
+
+def sources(mods, ctx: Ctx) -> dict:
+    """{staged page: md it was made from} over all plugins · an entry that is no md inside root is named and dropped ·
+    a page that has a real note of the same name keeps that note · an md not written yet stays listed (a server
+    runs for weeks) -> callers go through source_file() at the moment they need the file."""
+    out = {}
+    for f, got in call(mods, "sources", ctx):
+        if not isinstance(got, dict):
+            if got is not None:
+                warn(f"{f.name}: sources() must return a dict page -> md, ignored")
+            continue
+        for page, src in got.items():
+            ok = isinstance(page, str) and re.fullmatch(r"(?!\.)[^/\\\0]+(?:/(?!\.)[^/\\\0]+)*\.md", page)
+            if not ok or not source_file(ctx.root, src, must_exist=False):
+                warn(f"{f.name}: sources() {page!r} -> {src!r} is not an md inside the notes folder, ignored")
+            elif not (ctx.root / page).exists():
+                out[page] = src
+    return out
+
+
+class Ext:
+    """what the plugins add to the server (all `serve` hooks merged, first one wins per key)."""
+
+    def __init__(self):
+        self.search = None               # fn(question, under) -> hits
+        self.ready = lambda: True
+        self.after_build: list = []      # [argv, ...]
+        self.mounts: dict = {}           # name -> fn() -> Path | None
+        self.search_pages: list = []     # globs over the staged copy
+        self.trust: list = []            # [fn(ip, headers) -> True | False | None]
+
+    def trusted(self, ip: str, headers) -> bool | None:
+        """may this caller get the edit token? None = no plugin has a say · anything but a plain True / None is a no."""
+        said = []
+        for fn in self.trust:
+            try:
+                said.append(fn(ip, headers))
+            except Exception as e:       # noqa: BLE001
+                warn(f"trust failed ({type(e).__name__}: {e}) -> no token")
+                said.append(False)
+        said = [x for x in said if x is not None]
+        return all(x is True for x in said) if said else None
+
+    def mount(self, name: str) -> Path | None:
+        """the folder behind /<name>/ right now · None = not there (no such mount, not built, the hook says no)."""
+        fn = self.mounts.get(name)
+        if not fn:
+            return None
+        try:
+            p = fn()
+        except Exception as e:           # noqa: BLE001
+            warn(f"mount /{name}/ failed ({type(e).__name__}: {e})")
+            return None
+        return Path(p) if p and (Path(p) / "index.html").is_file() else None
+
+    def search_ready(self) -> bool:
+        try:
+            return bool(self.search and self.ready())
+        except Exception as e:           # noqa: BLE001
+            warn(f"search_ready failed ({type(e).__name__}: {e})")
+            return False
+
+
+def serve_ext(mods, ctx: Ctx) -> Ext:
+    """ask every plugin's `serve` hook once · a value of the wrong shape is named and dropped, the rest counts."""
+    ext = Ext()
+    for f, got in call(mods, "serve", ctx):
+        if not isinstance(got, dict):
+            if got is not None:
+                warn(f"{f.name}: serve() must return a dict, ignored")
+            continue
+
+        def bad(key, want, f=f):
+            warn(f"{f.name}: serve() {key!r} must be {want}, ignored")
+        for key, v in got.items():
+            if v is None:
+                continue
+            if key == "search":
+                if not callable(v):
+                    bad(key, "a function")
+                elif ext.search is None:
+                    ext.search = v
+                    if callable(got.get("search_ready")):
+                        ext.ready = got["search_ready"]
+            elif key == "search_ready":
+                if not callable(v):
+                    bad(key, "a function")
+            elif key == "trust":
+                ext.trust.append(v if callable(v) else (lambda ip, headers: False))      # broken = nobody, not "the default"
+                if not callable(v):
+                    warn(f"{f.name}: serve() 'trust' must be a function -> nobody gets the token by itself")
+            elif key == "after_build":
+                if isinstance(v, (list, tuple)) and v and all(isinstance(x, (str, Path)) for x in v):
+                    ext.after_build.append([str(x) for x in v])
+                else:
+                    bad(key, "a command as a list")
+            elif key == "search_pages":
+                if isinstance(v, (list, tuple)) and all(isinstance(x, str) and x and not x.startswith("/") and ".." not in x for x in v):
+                    ext.search_pages += v
+                else:
+                    bad(key, "a list of globs inside the staged copy")
+            elif key == "mounts":
+                for name, at in (v.items() if isinstance(v, dict) else [(None, None)]):
+                    if not (isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name)
+                            and name not in ("api", "assets", "theme") and (callable(at) or isinstance(at, (str, Path)))):
+                        bad(key, "a dict: a plain lower-case name (not api, assets, theme) -> a folder")
+                    else:
+                        ext.mounts.setdefault(name, at if callable(at) else (lambda at=at: at))
+            else:
+                warn(f"{f.name}: serve() knows no key {key!r}, ignored")
+    return ext
 
 
 def for_hook():

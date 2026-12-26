@@ -128,7 +128,7 @@ let ev = new home.KeyboardEvent("keydown", { key: "/", cancelable: true, bubbles
 home.document.dispatchEvent(ev);
 ok(ev.defaultPrevented, "'/' key handled (preventDefault)");
 ok(home.document.getElementById("kbp-overlay").classList.contains("open"), "palette opens on '/'");
-ok(![...home.document.querySelectorAll("#kbp-modes button")].some(b => b.dataset.m === "rag"), "no meaning-search mode chip");
+ok([...home.document.querySelectorAll("#kbp-modes button")].every(b => (b.dataset.m === "rag") === b.hidden), "no server behind it -> the meaning-search chip is hidden, the other 4 show");
 
 const input = home.document.getElementById("kbp-input");
 input.value = "herbs"; input.dispatchEvent(new home.Event("input", { bubbles: true }));
@@ -850,6 +850,44 @@ console.log("\n[jump 11-30 · tab badges]");
 // ── mouse dblclick = native word select · touch double-tap / ctrl+dblclick = edit ──
 {
   ok(/lastPtr === "mouse" && !e\.ctrlKey\) return/.test(editJs), "kb_edit: plain mouse dblclick -> no editor (word select stays)");
+}
+
+// ── 🧠 meaning search: a 5th find mode, only when the server says a plugin brings one ──
+console.log("[find by meaning]");
+{
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const boot = async (rag) => {
+    const urls = [];
+    const w = makeDom(NOTES, "../", (x) => { x.fetch = (u) => { urls.push(String(u)); const j = /api\/ping/.test(u) ? { ok: 1, edit: false, rag } : boot.ans;
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(j) }); }; });
+    await nap(5);
+    w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "/", cancelable: true, bubbles: true }));
+    const chip = w.document.querySelector('#kbp-modes button[data-m="rag"]'), inp = w.document.getElementById("kbp-input");
+    return { w, urls, chip, inp, type: (v) => { inp.value = v; inp.dispatchEvent(new w.Event("input", { bubbles: true })); },
+             res: () => w.document.getElementById("kbp-results") };
+  };
+  const tabs = (o, n) => { for (let i = 0; i < n; i++) o.inp.dispatchEvent(new o.w.KeyboardEvent("keydown", { key: "Tab", cancelable: true, bubbles: true })); };
+  const on = (o) => o.w.document.querySelector("#kbp-modes button.on").dataset.m;
+  const off = await boot(false);
+  ok(off.chip.hidden, "ping says rag: false -> chip hidden");
+  tabs(off, 4);
+  ok(on(off) === "name", "... and Tab cycles through the 4 modes only");
+  boot.ans = { hits: [{ u: "home/garden/herbs.html", s: "home/garden/herbs.md", n: 7, l: "basil <b>dies</b> outside", h: ["# herbs"], c: [6, ["x", "basil"]], w: "basil dies", sc: 0.7 },
+                      { u: "home/notes_home.html", s: "home/notes_home.md", n: 2, l: "second", w: "" }] };
+  const o = await boot(true);
+  ok(!o.chip.hidden, "ping says rag: true -> chip shown");
+  tabs(o, 4);
+  ok(on(o) === "rag", "Tab reaches it as the 5th mode");
+  o.type("ba"); await nap(500);
+  ok(!o.urls.some((u) => u.includes("api/rag")), "under 3 characters: no request");
+  o.type("what dies on"); o.type("what dies on the balcony?"); await nap(520);
+  const asked = o.urls.filter((u) => u.includes("api/rag"));
+  ok(asked.length === 1 && asked[0].endsWith("q=" + encodeURIComponent("what dies on the balcony?")), `typing on = 1 request, for the last text (${asked.length})`);
+  const rows = [...o.res().querySelectorAll(".kbp-snip")];
+  ok(rows.length === 2 && /basil <b>dies<\/b> outside/.test(rows[0].textContent) && !rows[0].querySelector("b.x, .kbp-line b"), "hits in the server's order, their text escaped");
+  boot.ans = { err: "meaning search failed: URLError" };
+  o.type("another question"); await nap(520);
+  ok(/meaning search failed/.test(o.res().textContent), "the engine is down -> the box says so");
 }
 
 // ── editor write races · twins · conflict dialog ──────────────────────────────

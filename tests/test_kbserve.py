@@ -152,7 +152,7 @@ def main():
     check(kbserve.is_own_addr("127.0.0.1") and kbserve.is_own_addr("::ffff:127.0.0.1"), "own addr: loopback (+ v4-mapped)")
     check(not kbserve.is_own_addr("8.8.8.8") and not kbserve.is_own_addr("192.0.2.7"), "own addr: foreign IPs refused")
     st, j = req(base, "/api/rag?q=anything")
-    check(st == 503, "rag: not part of the kit -> 503")
+    check(st == 503, "rag: no plugin brings a meaning search -> 503")
 
     print("\n[hardening]")
     check(not any(kbserve.is_own_addr(h) for h in ("localhost", "evil.local", "mybox", "", "127.0.0.1.nip.io")),
@@ -428,13 +428,13 @@ def main():
 
     print("\n[post hook]")
     mark = tmp / "post.ran"
-    b = kbserve.Builder(go, ["true"], debounce=0.05, poll=3600, post=["touch", str(mark)])
+    b = kbserve.Builder(go, ["true"], debounce=0.05, poll=3600, post=[["false"], ["/nope/not-there"], ["touch", str(mark)]])
     b.start(); b.request()
     for _ in range(100):
         if mark.exists():
             break
         time.sleep(0.05)
-    check(mark.exists() and b.build == 1, "post cmd runs after a build")
+    check(mark.exists() and b.build == 1 and b.rc == 0, "commands run after a build · one that fails or does not exist stops neither the others nor the build")
 
     print("\n[vendored copies · urls]")
     (go / "pr" / "tool").mkdir(parents=True)

@@ -9,7 +9,8 @@ scripts do what a static page can't:
                                                                 token only to a same-machine client)
   GET  /api/grep?q=…          full-text hits over the md tree — read-only (no auth;
                                                                 same content the site shows)
-  GET  /api/rag?q=…           meaning search — not part of this kit, answers 503
+  GET  /api/rag?q=…           meaning search, same shape as grep — answers when a plugin brings one
+                              (`serve` hook, bin/plugins.py), else 503
   GET  /api/src?p=rel.md      raw md + mtime                 — token
   POST /api/save              {p, text, mtime} -> write md   — token · 409 if changed on disk
   POST /api/capture           {text, to?} -> append to inbox.md — token
@@ -30,8 +31,13 @@ gets the token from /api/ping (it could read the file anyway); a proxied
 request never does. The Host header must be a name this server is reached by
 (DNS-rebinding guard): localhost, loopback, own addresses, the host of
 kitconf.URL, plus the optional `serve_names` setting.
+A plugin's `trust` function can say yes to more callers (your phone on your VPN)
+or no to one the kit would trust; the Host and Origin checks hold either way.
 Writable paths = existing *.md under the root, no dot-dir / venv part, no
-symlink anywhere on the way (same firewall as mksite's stage).
+symlink anywhere on the way (same firewall as mksite's stage) + the files a
+plugin's `sources` hook names one by one.
+Plugins (`serve` hook) can add a read-only second site under /<name>/, a
+command that runs after each rebuild and pages for the full-text search.
 """
 from __future__ import annotations
 
@@ -55,6 +61,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import csp  # noqa: E402
 import kbitems  # noqa: E402
 import kitconf  # noqa: E402
+import plugins  # noqa: E402
 
 PRUNE_DIRS = {"venv", ".venv", "env", "node_modules", "site-packages", "__pycache__",
               "wt",   # worktree lanes (<repo>/wt/<slug>) = full repo duplicates · = mksite.PRUNE_DIRS
@@ -223,15 +230,28 @@ CTX = 4                              # +-lines per hit for the palette's context
 
 
 class Grep:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, stage: Path | None = None, pages: list | None = None, sources: dict | None = None):
         self.root = root
+        self.stage, self.pages = stage, pages or []      # a plugin's own staged pages (globs) that are searched too
+        self.sources = sources or {}                     # page -> md in a folder the walk skips (`sources` hook)
         self.cache: dict[str, tuple[int, list[str]]] = {}
         self.lock = threading.Lock()
 
     def _files(self):
-        """(rel, abs path) over the md tree."""
+        """(page rel, abs path, editable md or "") over the md tree + what the plugins add."""
         for rel in walk_md(self.root):
-            yield rel, self.root / rel
+            yield rel, self.root / rel, rel
+        for page, src in self.sources.items():
+            p = plugins.source_file(self.root, src)
+            if p:
+                yield page, p, src
+        seen = set(self.sources)
+        for g in self.pages if self.stage and self.stage.is_dir() else []:
+            for p in sorted(self.stage.glob(g)):
+                rel = p.relative_to(self.stage).as_posix()
+                if p.suffix == ".md" and rel not in seen and not p.is_symlink() and not (self.root / rel).exists():
+                    seen.add(rel)                        # a note of the same name was walked already
+                    yield rel, p, ""
 
     def _lines(self, rel: str, p: Path | None = None) -> list[str]:
         p = p or self.root / rel
@@ -258,9 +278,9 @@ class Grep:
         toks = [t for t in q.lower().split() if t]
         if not toks:
             return []
-        per: list[tuple[int, str, list, list]] = []
+        per: list[tuple[int, str, list, list, str]] = []
         under = under.strip("/")
-        for rel, path in self._files():
+        for rel, path, src in self._files():
             if under and not rel.startswith(under + "/"):     # area scope
                 continue
             hits, lines, stack, fence = [], self._lines(rel, path), [], False
@@ -276,13 +296,13 @@ class Grep:
                     lvl = len(m.group(1))
                     stack = [x for x in stack if x[0] < lvl] + [(lvl, line.strip()[:120])]
             if hits:
-                per.append((len(hits), rel, hits, lines))
+                per.append((len(hits), rel, hits, lines, src))
         per.sort(key=lambda x: (-x[0], x[1]))
         out = []
-        for _, rel, hits, lines in per:
+        for _, rel, hits, lines, src in per:
             for n, l, h in hits[:5]:                   # cap per file -> variety of files
                 a = max(1, n - CTX)
-                out.append({"u": html_url(rel), "s": rel, "n": n, "l": l, "h": h,
+                out.append({"u": html_url(rel), "s": src, "n": n, "l": l, "h": h,
                             "c": [a, [x[:200] for x in lines[a - 1:n + CTX]]]})
                 if len(out) >= limit:
                     return out
@@ -292,9 +312,10 @@ class Grep:
 # ── debounced background rebuild + watcher ──────────────────────────────────
 class Builder:
     def __init__(self, root: Path, cmd: list[str] | None, debounce: float = 1.5, poll: float = 10.0,
-                 max_wait: float = 120.0, post: list[str] | None = None):
+                 max_wait: float = 120.0, post: list | None = None, sources: dict | None = None):
         self.root, self.cmd, self.debounce, self.poll, self.max_wait = root, cmd, debounce, poll, max_wait
-        self.post = post                 # after every build, in the background · never blocks the next build
+        self.post = post or []           # commands after every build, in the background · never block the next build
+        self.sources = sources or {}     # page -> md in a folder the walk skips: an edit there rebuilds too
         self.build = 0                   # bumps after each finished build (client polls it)
         self.building = False
         self.rc = None
@@ -305,7 +326,7 @@ class Builder:
 
     def scan(self) -> tuple:
         st = []
-        for rel in walk_md(self.root):
+        for rel in [*walk_md(self.root), *self.sources.values()]:
             try:
                 st.append((rel, (self.root / rel).stat().st_mtime_ns))
             except OSError:
@@ -362,9 +383,18 @@ class Builder:
             self.building = False
             self.build += 1
             log(f"rebuild #{self.build} rc={self.rc}")
-            if self.post:
-                threading.Thread(target=subprocess.run, args=(self.post,), daemon=True,
-                                 kwargs={"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}).start()
+            for cmd in self.post:
+                threading.Thread(target=self._after, args=(cmd,), daemon=True).start()
+
+    @staticmethod
+    def _after(cmd: list):
+        """one `after_build` command · a failure is a line in the log, never a failed build."""
+        try:
+            r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+            if r.returncode:
+                log(f"after build: rc {r.returncode} from {' '.join(cmd)[:120]} · {r.stderr.strip()[-200:]}")
+        except (OSError, ValueError) as e:
+            log(f"after build: {cmd[0]} did not start ({e})")
 
 
 def log(s: str):
@@ -430,15 +460,37 @@ def host_local(host: str) -> bool:
 # ── http ────────────────────────────────────────────────────────────────────
 class App:
     def __init__(self, site: Path, root: Path, token_file: Path, rebuild_cmd: list[str] | None,
-                 inboxes: tuple = INBOXES, poll: float = 10.0):
+                 inboxes: tuple = INBOXES, poll: float = 10.0, ext: "plugins.Ext | None" = None,
+                 sources: dict | None = None, stage: Path | None = None):
         self.site, self.root, self.token_file, self.inboxes = site, root, token_file, inboxes
-        self.grep = Grep(root)
-        self.builder = Builder(root, rebuild_cmd, poll=poll)
+        self.ext = ext or plugins.Ext()                 # what the plugins' `serve` hooks add
+        self.sources = sources or {}                    # page -> its md in a folder the walk skips (`sources` hooks)
+        self.grep = Grep(root, stage, self.ext.search_pages, self.sources)
+        self.builder = Builder(root, rebuild_cmd, poll=poll, post=self.ext.after_build, sources=self.sources)
         self.busy = threading.BoundedSemaphore(4)       # searches at once (each one walks the whole tree)
         self.wlock = threading.Lock()   # ThreadingHTTPServer -> serialize our own md writes
         self.journal = kbitems.Journal(token_file.with_name("kbserve_ops.jsonl"))
         self.csp = csp.Policies(site)
+        self._mcsp: dict = {}                           # mounted site -> its own policies (its theme scripts, not ours)
         self.csp_mode = os.environ.get("ONETHING_CSP", "enforce").strip().lower()    # enforce · report · off
+
+    def md(self, rel, must_exist: bool = True) -> Path | None:
+        """rel -> the md it may read / write: any note (safe_md) + exactly the files the `sources` hooks named."""
+        if isinstance(rel, str) and rel in self.sources.values():
+            return plugins.source_file(self.root, rel)
+        return safe_md(self.root, rel, must_exist)
+
+    def mounted(self, path: str) -> tuple | None:
+        """url path -> (name, folder | None, rest) when it is under a plugin's mount."""
+        name, _, rest = path.lstrip("/").partition("/")
+        return (name, self.ext.mount(name), rest) if name in self.ext.mounts else None
+
+    def csp_of(self, root: Path) -> csp.Policies:
+        if root == self.site:
+            return self.csp
+        if root not in self._mcsp:
+            self._mcsp[root] = csp.Policies(root)
+        return self._mcsp[root]
 
     def token(self) -> str:
         try:
@@ -466,7 +518,8 @@ def make_handler(app: App):
             self.send_header("X-Frame-Options", "SAMEORIGIN")         # site (a hidden click on a checkbox) · no
             self.send_header("Referrer-Policy", "same-origin")        # note path in the Referer of an outside link
             if app.csp_mode != "off" and b"content-type: text/html" in b"".join(getattr(self, "_headers_buffer", [])).lower():
-                pol = app.csp.for_file(Path(self.translate_path(getattr(self, "path", "/"))))
+                m = app.mounted(self._url_path())
+                pol = app.csp_of(m[1] if m and m[1] else app.site).for_file(Path(self.translate_path(getattr(self, "path", "/"))))
                 self.send_header("Content-Security-Policy" + ("-Report-Only" if app.csp_mode == "report" else ""), pol)
             super().end_headers()
 
@@ -536,8 +589,22 @@ def make_handler(app: App):
         def do_POST(self):
             return self._guarded(self._post)
 
+        # ── static: the site · + a plugin's second site under /<name>/ (read-only, its own folder, nothing above it)
+        def _url_path(self) -> str:
+            return urlsplit(getattr(self, "path", "/")).path
+
+        def translate_path(self, path):
+            m = app.mounted(urlsplit(path).path)
+            if not m:
+                return super().translate_path(path)
+            if not m[1]:
+                return str(app.site / ".not-there")     # mount says no (not built, gate red) -> 404, never our own page
+            real = super().translate_path("/" + m[2])   # drops `..`, decodes, keeps a trailing slash
+            return str(m[1]) + real[len(str(app.site)):]
+
         def send_error(self, code, message=None, explain=None):
-            page = app.site / "404.html"                # the built not-found page instead of the bare default
+            m = app.mounted(self._url_path())
+            page = (m[1] if m and m[1] else app.site) / "404.html"      # the built not-found page instead of the bare default
             if code == 404 and self.command == "GET" and not self.path.startswith("/api/") and page.is_file():
                 body = page.read_bytes()
                 self.send_response(404)
@@ -551,15 +618,23 @@ def make_handler(app: App):
         # ── routes
         def _get(self):
             u = urlsplit(self.path)
+            if u.path.strip("/") in app.ext.mounts and not u.path.endswith("/"):     # /pub -> /pub/ (its links are relative)
+                self.send_response(301)
+                self.send_header("Location", f"/{u.path.strip('/')}/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
             if not u.path.startswith("/api/"):
                 return super().do_GET()
-            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            q ={k: v[0] for k, v in parse_qs(u.query).items()}
             b = app.builder
             if u.path == "/api/ping":
                 tok = app.token()
-                j = {"ok": 1, "edit": bool(tok), "build": b.build, "building": b.building, "rag": False}
-                if tok and host_ok(self.headers.get("Host", "")) and self._own_origin() and self._same_box():
-                    j["token"] = tok    # browser storage wiped -> re-hand it, no paste needed
+                j = {"ok": 1, "edit": bool(tok), "build": b.build, "building": b.building, "rag": app.ext.search_ready()}
+                if tok and host_ok(self.headers.get("Host", "")) and self._own_origin():
+                    said = app.ext.trusted(self.client_address[0], self.headers)      # a plugin's yes / no · None = the kit's own rule
+                    if self._same_box() if said is None else said:
+                        j["token"] = tok    # browser storage wiped -> re-hand it, no paste needed
                 return self._json(200, j)
             if u.path == "/api/status":
                 return self._json(200, {"build": b.build, "building": b.building, "rc": b.rc})
@@ -573,18 +648,31 @@ def make_handler(app: App):
                 finally:
                     app.busy.release()
             if u.path == "/api/rag":
-                return self._json(503, {"err": "no meaning search in this kit"})
+                if not app.ext.search_ready():
+                    return self._json(503, {"err": "no meaning search here (a plugin's `serve` hook brings one)"})
+                if not app.busy.acquire(timeout=20):
+                    return self._json(503, {"err": "busy"})
+                t0 = time.monotonic()
+                try:
+                    hits = list(app.ext.search(q.get("q", ""), q.get("under", "").strip("/")) or [])
+                except Exception as e:                  # noqa: BLE001 — the plugin's engine is down: the search box says so
+                    log(f"rag err: {type(e).__name__}: {e}")
+                    return self._json(502, {"err": f"meaning search failed: {type(e).__name__}"})
+                finally:
+                    app.busy.release()
+                log(f"rag q={q.get('q', '')[:60]!r} hits={len(hits)} {int((time.monotonic() - t0) * 1000)}ms")
+                return self._json(200, {"hits": hits})
             if u.path == "/api/src":
                 if not self._authed():
                     return self._json(401, {"err": "token"})
-                p = safe_md(app.root, q.get("p", ""))
+                p = app.md(q.get("p", ""))
                 if not p:
                     return self._json(404, {"err": "not an editable md"})
                 return self._json(200, {"text": p.read_text(encoding="utf-8", errors="replace"), "mtime": mtime_ns(p)})
             if u.path == "/api/item":                       # 1 todo item, fresh from the md
                 if not self._authed():
                     return self._json(401, {"err": "token"})
-                p = safe_md(app.root, q.get("p", ""))       # any md (= /api/src's firewall)
+                p = app.md(q.get("p", ""))                  # any md (= /api/src's firewall)
                 if not p:
                     return self._json(404, {"err": "not an editable md"})
                 try:
@@ -613,7 +701,7 @@ def make_handler(app: App):
                 if app.journal.undone(rec0["id"]):
                     return self._json(409, {"err": "already undone"})
             rel = rec0["p"] if rec0 else d.get("p", "")
-            p = (todo_md if op == "move" else safe_md)(app.root, rel)   # any md · move = todo sections only
+            p = todo_md(app.root, rel) if op == "move" else app.md(rel)   # any md · move = todo sections only
             if not p:
                 return self._json(404, {"err": "not a todo file" if op == "move" else "not an editable md"})
             if rec0 and rec0.get("op") == "save":
@@ -701,7 +789,7 @@ def make_handler(app: App):
             if not isinstance(d, dict) or not isinstance(d.get("text"), str):
                 return self._json(400, {"err": "bad body"})
             if u.path == "/api/save":
-                p = safe_md(app.root, d.get("p", ""))
+                p = app.md(d.get("p", ""))
                 if not p:
                     return self._json(404, {"err": "not an editable md"})
                 text = d["text"] if d["text"].endswith("\n") or not d["text"] else d["text"] + "\n"
@@ -751,7 +839,10 @@ def make_handler(app: App):
 
 def serve(site: Path, root: Path, token_file: Path, addr: str, rebuild_cmd: list[str] | None):
     host, _, port = addr.partition(":")
-    app = App(site, root, token_file, rebuild_cmd)
+    mods = plugins.load(plugins.paths(kitconf.PLUGINS))
+    ctx = plugins.Ctx(root, kitconf.STAGE, kitconf.WORK, kitconf.CFG)
+    app = App(site, root, token_file, rebuild_cmd, ext=plugins.serve_ext(mods, ctx),
+              sources=plugins.sources(mods, ctx), stage=kitconf.STAGE)
     app.builder.start()
     ThreadingHTTPServer.request_queue_size = 64         # default 5: a handful of slow clients filled the backlog
     srv = ThreadingHTTPServer((host or "127.0.0.1", int(port or kitconf.PORT)), make_handler(app))

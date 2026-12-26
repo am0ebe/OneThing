@@ -41,6 +41,8 @@ important"), and questions in one language about notes written in another.
 people and agents reach for it by reflex.
 
 **Verdict:** the tool works; the habit is missing. It is not in the kit until it earns its keep.
+The place to plug one in is there, though: a plugin's `serve` hook hands the server a search
+function, and the search box then shows the "meaning" mode (`onething plugins -h`).
 
 ## Knowledge graph
 

@@ -166,9 +166,18 @@ def home(ctx):                           # lines for the top of the home page
 
 def page(ctx, rel, markdown, meta):      # change a page right before it is rendered
     return markdown
+
+def sources(ctx):                        # a page you staged from a dot-folder: it can be edited like any note
+    return {"week/week.md": ".conf/week.md"}
+
+def serve(ctx):                          # extras for `onething serve`
+    return {"search": my_search,         # "by meaning" mode in the search box: (question, under) -> hits
+            "after_build": ["my-indexer"],         # runs in the background after every rebuild
+            "mounts": {"pub": "/srv/public-site"}} # a second built site, read-only, under /pub/
 ```
 
-A plugin only ever touches the staged copy, never your notes. One that fails is named in the
+A plugin only ever touches the staged copy, never your notes (editing in the browser does, and
+only the files you named). One that fails is named in the
 build output and skipped; the site still builds. It is your own code and runs with your rights,
 so only list files you trust. `onething plugins` shows which ones load, `onething plugins -h`
 the full contract.
@@ -181,6 +190,8 @@ the full contract.
 - The server binds to `127.0.0.1` by default. Editing needs a token (`<work>/edit_token`):
   a browser on the same machine picks it up by itself; for a phone set `host = "0.0.0.0"`
   and open the link `bin/mksite --edit-token` prints once. Delete the file to turn editing off.
+- If your VPN can tell who is calling, a plugin's `trust` function can hand your phone the token
+  without that link (`onething plugins -h`). Without a plugin only this machine gets it.
 
 ## Layout
 
