@@ -170,8 +170,42 @@ def local_items(root: Path, today: dt.date, private: bool = False) -> tuple[dict
             if FROZEN in raw:
                 frozen.add(key)
                 continue
-            items[key] = {"date": d, "title": title, "source": rel, "raw": raw, "area": area}
+            info = {"date": d, "title": title, "source": rel, "raw": raw, "area": area}
+            prev = items.get(key)                 # same title on another date = a second appointment: keep both
+            if prev:
+                twins = prev.pop("twins", [prev])
+                if all(t["date"] != d for t in twins):
+                    twins = twins + [info]
+                info = dict(info, twins=twins) if len(twins) > 1 else info
+            items[key] = info
     return items, frozen
+
+
+def pair_lines(local: dict, state: dict, cal: dict) -> tuple[dict, list, dict]:
+    """which todo line belongs to which remembered event when a title sits in more than one of either.
+    -> (of {uid: line}, free [(key, line)] without an event, held {key: why} = ambiguous, touch nothing).
+    Per title: same day first (as remembered, then as the calendar says) · one line and one event left over =
+    the moved pair · more left on both sides would be a guess. An event left without a line = its line is gone."""
+    of, free, held, uids = {}, [], {}, {}
+    for u, s in state.items():
+        uids.setdefault((s.get("area"), s.get("norm")), []).append(u)
+    for key, l in local.items():
+        lines, left = list(l.get("twins") or [l]), list(uids.get(key, []))
+        for day in (lambda u: dt.date.fromisoformat(state[u]["date"]) if state[u].get("date") else None,
+                    lambda u: cal[u]["date"] if u in cal else None):
+            for u in list(left):
+                hit = next((x for x in lines if x["date"] == day(u)), None)
+                if hit:
+                    of[u] = hit
+                    lines.remove(hit)
+                    left.remove(u)
+        if len(lines) == 1 and len(left) == 1:
+            of[left[0]] = lines[0]
+        elif lines and left:
+            held[key] = f"{len(lines)} lines and {len(left)} events with this title, none on the same day"
+        else:
+            free += [(key, x) for x in lines]
+    return of, free, held
 
 
 def _write(path: Path, text: str):
@@ -181,13 +215,13 @@ def _write(path: Path, text: str):
 
 
 def edit_line(root: Path, rel: str, raw_line: str, fn) -> bool:
-    """the item line in `rel` -> fn(line) (None = delete) · exact line first, else the first open line with the same
-    title (never one in a ✔️ section) · True when changed."""
+    """the item line in `rel` -> fn(line) (None = delete) · exact line first, else the open line with the same
+    title if there is only one (never one in a ✔️ section) · True when changed."""
     p = root / rel
     if not p.exists():
         return False
     lines, hit = p.read_text().splitlines(), False
-    key_norm, done, idx = norm(title_of(raw_line, "")), False, None
+    key_norm, done, idx, same = norm(title_of(raw_line, "")), False, None, []
     for i, raw in enumerate(lines):
         if SEC_RE.match(raw):
             done = "✔" in raw
@@ -195,8 +229,10 @@ def edit_line(root: Path, rel: str, raw_line: str, fn) -> bool:
         if raw == raw_line and not done:
             idx = i
             break
-        if idx is None and not done and ITEM_RE.match(raw) and norm(title_of(raw, "")) == key_norm:
-            idx = i
+        if not done and ITEM_RE.match(raw) and norm(title_of(raw, "")) == key_norm:
+            same.append(i)
+    if idx is None and len(same) == 1:
+        idx = same[0]
     out = []
     for i, raw in enumerate(lines):
         if i == idx:
@@ -348,18 +384,20 @@ def plan(local: dict, frozen: set, cal: dict, state: dict, amap: dict, existing:
     (the calendar was not asked about it)."""
     inside = lambda d: d is not None and (lo is None or lo <= d) and (hi is None or d <= hi)  # noqa: E731
     P = {k: [] for k in ("create", "cal_move", "cal_retitle", "cal_delete",
-                         "todo_add", "todo_move", "todo_delete", "phone_retitle", "conflict", "link")}
-    done_l, done_u = set(), set()
+                         "todo_add", "todo_move", "todo_delete", "phone_retitle", "conflict", "link", "held")}
+    done_u = set()
+    line_of, open_lines, held = pair_lines(local, state, cal)
+    P["held"] = [(local[k]["title"], why) for k, why in held.items() if private or not is_private(k[0])]
     for uid, s in list(state.items()):
         key = (s.get("area"), s.get("norm"))
         sdate = dt.date.fromisoformat(s["date"]) if s.get("date") else None
-        in_c, in_l = uid in cal, key in local
-        if key in frozen or (in_c and cal[uid]["frozen"]) or (not private and is_private(key[0])) or (not in_c and not (inside(sdate) and (not in_l or inside(local[key]["date"])))):
-            done_l.add(key), done_u.add(uid)          # frozen, or out of the window: not ours to judge
+        in_c, in_l = uid in cal, uid in line_of
+        if key in frozen or key in held or (in_c and cal[uid]["frozen"]) or (not private and is_private(key[0])) or (not in_c and not (inside(sdate) and (not in_l or inside(line_of[uid]["date"])))):
+            done_u.add(uid)                           # frozen, ambiguous, or out of the window: not ours to judge
             continue
         if in_c and in_l:
-            done_l.add(key), done_u.add(uid)
-            c, l = cal[uid], local[key]
+            done_u.add(uid)
+            c, l = cal[uid], line_of[uid]
             if norm(c["title"]) != s.get("norm"):
                 P["phone_retitle"].append((uid, l, c))
             elif c["title"].strip() != l["title"]:
@@ -374,16 +412,22 @@ def plan(local: dict, frozen: set, cal: dict, state: dict, amap: dict, existing:
             done_u.add(uid)
             P["cal_delete"].append((uid, cal[uid]))            # line gone (or un-📆'd) locally
         elif in_l:
-            done_l.add(key)
-            P["todo_delete"].append((uid, local[key]))         # event deleted on the phone
+            P["todo_delete"].append((uid, line_of[uid]))       # event deleted on the phone
         else:
             P["link"].append((uid, None))                      # gone both sides: forget it
     free = {u: c for u, c in cal.items() if u not in state and u not in done_u and not c["frozen"]}
-    for key, l in local.items():
-        if key in done_l or not inside(l["date"]):
+    tracked = {(s.get("area"), s.get("norm")) for s in state.values()}
+    for key, l in open_lines:
+        if key in frozen or not inside(l["date"]):
             continue
-        hit = next((u for u, c in free.items() if area_of_title(c["title"], amap) == key[0] and norm(c["title"]) == key[1]), None)
-        hit = hit or next((u for u, c in free.items() if area_of_title(c["title"], amap) is None and norm(c["title"]) == key[1]), None)
+
+        def untracked(area, key=key, l=l):
+            hits = [u for u, c in free.items() if area_of_title(c["title"], amap) == area and norm(c["title"]) == key[1]]
+            same = [u for u in hits if free[u]["date"] == l["date"]]
+            # a title in several lines or events: only the same day proves the pair (else one appointment moves onto another)
+            alone = len(hits) == 1 and not local[key].get("twins") and key not in tracked
+            return same[0] if same else hits[0] if alone else None
+        hit = untracked(key[0]) or untracked(None)
         if hit:
             c = free.pop(hit)
             done_u.add(hit)
@@ -427,7 +471,8 @@ def render(P) -> str:
             ("todo_move", "todo, move", lambda x: f"~ {x[1]['title']} -> {md(x[2])}  ({x[1]['source']})"),
             ("todo_delete", "todo, remove (event deleted on the calendar)", lambda x: f"- {x[1]['title']}  ({x[1]['source']})"),
             ("phone_retitle", "renamed on the calendar: edit the line by hand", lambda x: f"! {x[1]['title']} -> {x[2]['title']}  ({x[1]['source']})"),
-            ("conflict", "changed on both sides: skipped", lambda x: f"! {x[1]['title']}: todo {md(x[1]['date'])} · calendar {md(x[2]['date'])}")]
+            ("conflict", "changed on both sides: skipped", lambda x: f"! {x[1]['title']}: todo {md(x[1]['date'])} · calendar {md(x[2]['date'])}"),
+            ("held", "same title more than once: not synced, add a word to one of them", lambda x: f"! {x[0]}: {x[1]}")]
     for k, head, fmt in rows:
         if P[k]:
             L.append(f"{head} ({len(P[k])}):")

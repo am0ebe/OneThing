@@ -35,6 +35,7 @@ First release. The project started as `kbkit` and is now called `onething`; the 
 - Keys: page keys work again right after ticking a checkbox (focus on the box counted as typing); Esc closes the palette and the capture box wherever focus went; a malformed `%` in the address no longer stops the page from starting up.
 - Charts: names taken from your files are escaped in the legend, tooltip and controls.
 - Security: every page now comes with a Content-Security-Policy. Inline scripts run only when they are the kit's own (matched by hash), inline handlers and `javascript:` links never run, and a page can only fetch from its own server. Folders in `html_publish` keep their inline scripts. `ONETHING_CSP=report` only logs, `ONETHING_CSP=off` removes it.
+- `cal`: two todo lines with the same title on different dates are two appointments. Before, the last line won and the first one's event was moved to the second date. When it is unclear which line belongs to which event, neither side is touched and the run says so.
 - Delete: 🗑 on a bullet no longer takes sub-bullets you never saw. The page sends how many it showed; when the file has more by now (someone added a note under the item after the page was built), the server refuses with a 409 and the page asks before it deletes them too.
 - `mkdeck --help` exits 0.
 - Cleanup: the overview tab no longer reserves names for pages the kit never rendered (`tok`, `bins`, `evals`); a plugin lists its own.

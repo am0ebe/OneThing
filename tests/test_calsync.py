@@ -230,6 +230,42 @@ ck("next run: the move is retried (event -> @1220), the line is NOT rolled back 
    F.ev["p9"]["date"] == dt.date(2026, 12, 20) and "- @1220 gift shopping" in read("home/todo_home.md"))
 
 # ── cli ─────────────────────────────────────────────────────────────────────
+# two appointments with the same title: the key is area + title, the last line used to win and the first one's event moved
+D = [dt.date(2026, 12, n) for n in (4, 9, 20, 26, 28)]
+
+
+def two(lines, state, events):
+    ln = [{"date": d, "title": "dentist", "source": "home/todo_home.md", "raw": f"- @{d:%m%d} dentist", "area": "home"} for d in lines]
+    key = ("home", C.norm("dentist"))
+    loc_ = {key: dict(ln[-1], **({"twins": ln} if len(ln) > 1 else {}))} if ln else {}
+    stt = {u: {"date": d.isoformat(), "norm": key[1], "area": "home", "title": "dentist"} for u, d in state.items()}
+    evs = {u: {"date": d, "title": C.areas()["home"] + " dentist", "frozen": False} for u, d in events.items()}
+    p = C.plan(loc_, set(), evs, stt, C.areas(), {key[1]}, D[0] - dt.timedelta(days=9), D[-1] + dt.timedelta(days=90))
+    return p, {k: v for k, v in p.items() if v and k not in ("link", "cal_retitle")}
+
+
+a, b, c3, d4, d5 = D
+p, ch = two([a, b], {"A": a}, {"A": a})
+ck(f"same title, 2nd line added -> its own event, the first stays put ({sorted(ch)})", list(ch) == ["create"] and [x[1]["date"] for x in p["create"]] == [b])
+ck("2 lines, 2 events -> in step", two([a, b], {"A": a, "B": b}, {"A": a, "B": b})[1] == {})
+p, ch = two([b], {"A": a, "B": b}, {"A": a, "B": b})
+ck("1st line removed -> its event deleted, not the 2nd", list(ch) == ["cal_delete"] and p["cal_delete"][0][0] == "A")
+p, ch = two([a, c3], {"A": a, "B": b}, {"A": a, "B": b})
+ck("2nd line moved -> only its event moves", list(ch) == ["cal_move"] and p["cal_move"][0][0] == "B" and p["cal_move"][0][2] == c3)
+p, ch = two([a, b], {"A": a, "B": b}, {"A": a})
+ck("2nd event deleted on the phone -> the 2nd line goes", list(ch) == ["todo_delete"] and p["todo_delete"][0][1]["date"] == b)
+p, ch = two([d4, d5], {"A": a, "B": b}, {"A": a, "B": b})
+ck("both lines moved -> ambiguous: nothing touched, and it says so", list(ch) == ["held"] and C.n_changes(p) == 0 and "not synced" in C.render(p))
+p, ch = two([a, b], {}, {"X": c3})
+ck("an untracked event on a third day is not dragged onto either line", list(ch) == ["create"] and len(ch["create"]) == 2)
+write("home/todo_twin.md", "## 📆\n- @1204 dentist\n- @1209 dentist\n")
+ck("line editor: exact line gone and the title twice -> hands off", not C.edit_line(ROOT, "home/todo_twin.md", "- @1230 dentist", lambda _r: None)
+   and C.edit_line(ROOT, "home/todo_twin.md", "- @1209 dentist", lambda _r: None) and read("home/todo_twin.md") == "## 📆\n- @1204 dentist\n")
+(ROOT / "home/todo_twin.md").write_text("## 📆\n- @1204 checkup\n- @1209 checkup\n")
+got = [v for v in C.local_items(ROOT, TODAY)[0].values() if v["title"].endswith("checkup")]
+ck("reader keeps both dates of one title", len(got) == 1 and [t["date"].day for t in got[0].get("twins", [])] == [4, 9])
+(ROOT / "home/todo_twin.md").unlink()
+
 r = subprocess.run([sys.executable, str(BIN / "calsync.py"), "--help"], capture_output=True, text=True)
 ck("cli --help: why + setup + examples", r.returncode == 0 and "Setup" in r.stdout and "Examples:" in r.stdout)
 (TMP / "bare").mkdir()
