@@ -17,7 +17,8 @@ others = ["🤖", "👤"]        # agent · another person
 projects_dir = "pr"          # finite projects: <root>/pr/<name>/
 archive_dir  = "pr/.old"     # finished projects, off the site
 private_areas = []           # e.g. ["health"]: counts only, item text never reaches a page
-html_publish  = []           # e.g. ["pr/*/proto"]: raw html published as-is
+private_dirs  = []           # e.g. ["~/tax"]: folders outside root a build never looks into (~/.ssh and ~/.gnupg never are)
+html_publish  = []         # e.g. ["pr/*/proto"]: raw html published as-is
 editor_url    = ""           # `e` key opens the page's source, e.g. "vscode://file{path}:{line}" · "" = off
 tab_order     = []           # tabs that come first, in this order, e.g. ["garden", "home"] · the rest keep the default order
                              # a name ending in .md sorts the pages of the first (overview) tab, e.g. ["dash.md", "today.md"]

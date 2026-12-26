@@ -44,6 +44,7 @@ DEFAULTS = {
     "projects_dir": "pr",        # finite projects live under <root>/<projects_dir>/<name>/
     "archive_dir": "pr/.old",    # archived projects (off the site)
     "private_areas": [],         # areas whose item text never reaches a generated page (counts only)
+    "private_dirs": [],          # folders outside root a build never even looks into (~/.ssh and ~/.gnupg never are)
     "html_publish": [],          # dir globs whose raw .html/.js/.css are published as-is (opt-in)
     "editor_url": "",            # `e` key opens the source in an editor: url template with {path} {line} · "" = off
     "areas": {},                 # code -> {emoji, label} · order = tab order
@@ -118,6 +119,7 @@ PROJECTS_DIR = str(CFG["projects_dir"]).strip("/")
 ARCHIVE_DIR = str(CFG["archive_dir"]).strip("/")
 PRIVATE_AREAS = set(CFG["private_areas"])
 HTML_PUBLISH = list(CFG["html_publish"])
+PRIVATE_DIRS = [str(Path(str(d)).expanduser()) for d in CFG["private_dirs"] or []]
 
 
 def glob_re(pat: str) -> re.Pattern:

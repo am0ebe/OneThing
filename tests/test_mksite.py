@@ -408,6 +408,30 @@ def test_hook():
         check(ol(rot) == rot, "a target that exists nowhere stays a link (real rot, the checker reports it)")
         ab = ol(f'<a href="{g}/projects/x/notes.md#top">a</a> <a href="{g}/projects/x/bin/tool">k</a>', "area/deep/page.html")
         check('<a href="../../projects/x/notes.html#top">a</a>' in ab and ab.count("kb-away") == 1, "absolute path into the tree: on the site -> page link, else label")
+        # outside the tree: on this machine -> label · a private folder is never looked at · gone -> left alone
+        for d, f in (("dots", "hook.py"), ("tax", "2026.md")):
+            (Path(_t) / d).mkdir()
+            (Path(_t) / d / f).write_text("x\n")
+        old_env, looked, real_lexists = dict(os.environ), [], os.path.lexists
+        os.environ["ONETHING_PRIVATE_DIRS"] = f"{_t}/tax"
+        os.path.lexists = lambda p: (looked.append(str(p)), real_lexists(p))[1]
+        try:
+            o = ol(f'<a href="../../../dots/hook.py">h</a> <a href="{_t}/dots/hook.py#L3">a</a>')
+            check(o.count("<a ") == 0 and o.count("kb-away") == 2 and f"on this machine: {_t}/dots/hook.py" in o,
+                  "file outside the tree, relative or absolute -> label + where it lives")
+            sec = (f'<a href="{_t}/tax/2026.md">t</a> <a href="../../../tax/2026.md">t</a> <a href="{_t}/tax">d</a> '
+                   f'<a href="{Path.home()}/.ssh/config">s</a> <a href="{_t}/dots/../tax/2026.md">w</a>')
+            looked.clear()
+            check(ol(sec) == sec and not looked, f"private_dirs + ~/.ssh: links left as typed, never checked for existence ({looked})")
+            near = f'<a href="{_t}/taxi.md">t</a>'
+            check(ol(near) == near and looked, "a name that only starts like a private folder is not private (looked at, gone -> kept)")
+        finally:
+            os.path.lexists = real_lexists
+        rec = '<h2 id="adr-005">t</h2><h2 id="d-007">u</h2>'
+        check(ol(rec + '<a href="#adr-005-old-slug">x</a> <a href="#d-007-was-open">y</a>') == rec + '<a href="#adr-005">x</a> <a href="#d-007">y</a>',
+              "same-page link to a record's old slug -> its short id")
+        same_page = '<h2 id="adr-005">t</h2><span id="adr-005-old"></span><a href="#adr-005-old">x</a> <a href="#adr-009-none">y</a> <a href="#notes-1">z</a>'
+        check(ol(same_page) == same_page, "... an anchor that exists, a record that does not, any other anchor = untouched")
         check(hook.off_links('<a href="bin/tool">t</a>', "projects/x/todo.html", dests, "") == '<a href="bin/tool">t</a>', "no root known -> no-op")
         # a folder reorg breaks every inbound link at once: exactly one file of that name on the site -> healed
         names = {"plan.md": ("area/money/plan.html",), "notes.md": ("projects/x/notes.html", "area/notes.html", "area/sub/notes.html"),
@@ -422,6 +446,14 @@ def test_hook():
         o = mv('<a href="../../area/gone/log.md">l</a> <a title="mine" href="../../area/plan.md">p</a> <a href="../../area/plan/">d</a>')
         check('href="../../area/log.html"' in o and o.count("title=") == 2 and 'title="mine"' in o and 'href="../../area/plan/"' in o,
               "several, one under the dead target's top folder -> that one · an own title is kept · a folder link is never healed")
+        names["run.md"] = ("projects/x/2026/run.html", "projects/y/run.html")
+        two = '<a href="run.md">r</a>'
+        os.environ.pop("ONETHING_PROJECTS_DIR", None)
+        check(mv(two) == two, "look-alikes in two projects, projects_dir unknown -> left alone")
+        os.environ["ONETHING_PROJECTS_DIR"] = "projects"
+        check('href="2026/run.html"' in mv(two) and hook._home("a/b/c/d.md", "a/b") == "a/b/c" and hook._home("area/x/y.md", "projects") == "area",
+              "... projects_dir known: each project is a home of its own -> the one in the same project")
+        os.environ.clear(); os.environ.update(old_env)
         check(mv('<a href="bin/tool">t</a>').count("kb-away") == 1 and mv('<a href="nope.md">x</a>') == '<a href="nope.md">x</a>',
               "a file that exists off the site still wins as a label · unknown name stays a link")
     # the label's class must not be a class the stylesheets hide (it once was the find filter's hide class: text gone)

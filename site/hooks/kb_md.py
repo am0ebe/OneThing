@@ -299,21 +299,39 @@ def stable_records(html: str, toc=None) -> str:
 # EXISTS in the notes tree was a 404. That is not rot (the link is right on the machine), so it is
 # rendered as a marked label instead of a link; the title says where the file lives. A target that
 # exists nowhere stays a link: real rot, and the checker keeps reporting it. An absolute path into
-# the tree that IS on the site is rewritten to the page.
-_A = re.compile(r'<a\s([^>]*?)href="([^"]*)"([^>]*)>(.*?)</a>', re.S)
+# the tree that IS on the site is rewritten to the page. A path OUTSIDE the tree that exists on this
+# machine (`../../dotfiles/x`, `/home/me/x`) is a label too: no web page can open it.
+_A =re.compile(r'<a\s([^>]*?)href="([^"]*)"([^>]*)>(.*?)</a>', re.S)
 _SCHEME = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|#)")
 _DESTS: tuple = (None, frozenset(), {})
 
 
-def _top(rel: str) -> str:
-    return rel.split("/")[0]
+_REC_FRAG = re.compile(r"((?:adr|d)-\d{3})-.")
+_NO_LOOK = (".ssh", ".gnupg")                         # home folders the hook never even checks for existence
+
+
+def _home(rel: str, projects_dir: str = "") -> str:
+    """the area or project a page belongs to: `area` · `pr/<name>` (each project is a home of its own)."""
+    pd = projects_dir.strip("/")
+    p = rel.split("/")
+    if pd and rel.startswith(pd + "/"):
+        return "/".join(p[:pd.count("/") + 2])
+    return p[0]
+
+
+def private_dirs() -> list:
+    home = os.path.expanduser("~")
+    extra = [d for d in os.environ.get("ONETHING_PRIVATE_DIRS", "").split(os.pathsep) if d]
+    return [os.path.normpath(d) for d in [os.path.join(home, n) for n in _NO_LOOK] + extra]
 
 
 def off_links(html: str, page_dest: str, dests, root_dir: str, names=None) -> str:
     """page_dest = this page's site path (`projects/x/notes.html`) · dests = every site path · root_dir = the notes tree ·
     names = {source file name: (site paths)}: a target that is gone but has exactly ONE file of that name on the site
-    (several: the one under the dead target's own top folder) is healed to it, with `title="moved to …"`, because a
-    folder reorg breaks every inbound link at once. The md keeps its stale link: `chklinks --fix` is the real repair."""
+    (several: the one in the dead target's own area or project) is healed to it, with `title="moved to …"`, because a
+    folder reorg breaks every inbound link at once. The md keeps its stale link: `chklinks --fix` is the real repair.
+    Outside the tree: a label if it exists on this machine (private_dirs are never looked at), else untouched.
+    Same-page `#adr-005-old-slug` that nothing on the page has -> `#adr-005` (the short id is stable, see stable_records)."""
     import html as _h
     names = names or {}
     from urllib.parse import unquote
@@ -321,19 +339,40 @@ def off_links(html: str, page_dest: str, dests, root_dir: str, names=None) -> st
         return html
     root_dir = root_dir.rstrip("/") + "/"
     here = os.path.dirname(page_dest)
+    pd = os.environ.get("ONETHING_PROJECTS_DIR", "")
+    hidden = private_dirs()
+    home = os.path.expanduser("~").rstrip("/") + "/"
+
+    def label(inner, tip):
+        return f'<span class="kb-away" title="{_h.escape(tip, quote=True)}">{inner}</span>'
+
+    def outside(real, inner, keep):
+        real = os.path.normpath(real)
+        if any(real == d or real.startswith(d + "/") for d in hidden) or not os.path.lexists(real):
+            return keep
+        return label(inner, "not on the site · on this machine: " + ("~/" + real[len(home):] if real.startswith(home) else real))
 
     def fix(m):
         pre, href, post, inner = m.groups()
         raw = _h.unescape(href)
+        if raw.startswith("#"):
+            d = _REC_FRAG.match(raw[1:])
+            if d and f'id="{_h.escape(raw[1:], quote=True)}"' not in html and f'id="{d.group(1)}"' in html:
+                return f'<a {pre}href="#{d.group(1)}"{post}>{inner}</a>'
+            return m.group(0)
         inroot = raw.startswith(root_dir)
-        if not raw or (_SCHEME.match(raw) and not inroot) or (raw.startswith("/") and not inroot):
+        if not raw or (_SCHEME.match(raw) and not inroot):
             return m.group(0)
         path, sep, frag = raw.partition("#")
         path = unquote(path.split("?", 1)[0])
+        if path.startswith("/") and not inroot:
+            return outside(path, inner, m.group(0))   # a file on this machine, or a site-absolute url (no such file: kept)
         rel = path[len(root_dir):] if inroot else os.path.normpath(os.path.join(here, path))
         rel = rel.replace("\\", "/")
-        if not rel or rel == "." or rel == ".." or rel.startswith("../"):
+        if not rel or rel == ".":
             return m.group(0)
+        if rel == ".." or rel.startswith("../"):
+            return outside(os.path.join(root_dir, rel), inner, m.group(0))
         isdir = path.endswith("/")
         rel = rel.rstrip("/")
         cands = [rel, rel + "/index.html"] + ([html_url(rel)] if rel.lower().endswith(".md") else [])
@@ -344,11 +383,10 @@ def off_links(html: str, page_dest: str, dests, root_dir: str, names=None) -> st
             url = os.path.relpath(hit, here or ".").replace("\\", "/") + (sep + frag if frag else "")
             return f'<a {pre}href="{_h.escape(url, quote=True)}"{post}>{inner}</a>'
         if os.path.lexists(os.path.join(root_dir, rel)):
-            tip = f"not on the site (md + images only) · in the notes folder: {rel}{'/' if isdir else ''}"
-            return f'<span class="kb-away" title="{_h.escape(tip, quote=True)}">{inner}</span>'
+            return label(inner, f"not on the site (md + images only) · in the notes folder: {rel}{'/' if isdir else ''}")
         c = () if isdir else names.get(os.path.basename(rel), ())
         if len(c) > 1:
-            c = [x for x in c if _top(x) == _top(rel)]
+            c = [x for x in c if _home(x, pd) == _home(rel, pd)]
         if len(c) != 1:
             return m.group(0)                         # exists nowhere (or several look-alikes): real rot, stays a link
         url = os.path.relpath(c[0], here or ".").replace("\\", "/") + (sep + frag if frag else "")

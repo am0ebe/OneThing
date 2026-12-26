@@ -42,6 +42,7 @@ First release. The project started as `kbkit` and is now called `onething`; the 
 - Delete: 🗑 on a bullet no longer takes sub-bullets you never saw. The page sends how many it showed; when the file has more by now (someone added a note under the item after the page was built), the server refuses with a 409 and the page asks before it deletes them too.
 - Undo for whole-file saves: a save from the page editor, a moved bullet or a note shows the same undo button as a bullet edit. The server keeps the text from before the last 200 saves (0600, next to its journal, outside your notes). Undo is refused once anyone else has written the file.
 - Editor: a file written by another tool in the last moment before the swap is no longer overwritten; the save answers 409 instead.
+- Links: a path outside the notes folder that exists on your machine is a label with its location, not a dead link. `private_dirs` names folders a build never even looks into (`~/.ssh` and `~/.gnupg` always are). A moved file with look-alikes heals to the one in the same project. An in-page link to a record's old slug goes to its short id.
 - `mkdeck --help` exits 0.
 - Cleanup: the overview tab no longer reserves names for pages the kit never rendered (`tok`, `bins`, `evals`); a plugin lists its own.
 - Site: a folder that is a copy of a sibling project (a git subtree of `pr/<kit>` inside `pr/<app>/<kit>`) is no longer built as duplicate pages. Links into the copy land on the project's own page. Search and the dashboard already skipped these.

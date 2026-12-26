@@ -92,6 +92,8 @@ REQ = KBSITE / "requirements.lock"
 # pinned to mkdocs<2, so silence it for every mkdocs invocation (build + serve).
 os.environ.setdefault("NO_MKDOCS_2_WARNING", "1")
 os.environ["ONETHING_ROOT"] = str(ROOT)    # the mkdocs hook reads it (abs-path links -> page-relative)
+os.environ["ONETHING_PROJECTS_DIR"] = PD   # ... and this: two moved look-alikes -> the one in the same project
+os.environ["ONETHING_PRIVATE_DIRS"] = os.pathsep.join(kitconf.PRIVATE_DIRS)   # ... and this: never looked into
 
 try:                                    # one pruning rule for the site, search, and the edit api
     from kbserve import repo_ignored, linked_worktree, vendored, PRUNE_DIRS
