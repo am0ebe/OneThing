@@ -339,7 +339,7 @@ def calm_records(html: str, toc=None) -> str:
 # rendered as a marked label instead of a link; the title says where the file lives. A target that
 # exists nowhere stays a link: real rot, and the checker keeps reporting it. An absolute path into
 # the tree that IS on the site is rewritten to the page. A path OUTSIDE the tree that exists on this
-# machine (`../../dotfiles/x`, `/home/me/x`) is a label too: no web page can open it.
+# machine (`../../scripts/x`, `/srv/data/x`) is a label too: no web page can open it.
 _A =re.compile(r'<a\s([^>]*?)href="([^"]*)"([^>]*)>(.*?)</a>', re.S)
 _SCHEME = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|#)")
 _DESTS: tuple = (None, frozenset(), {})
