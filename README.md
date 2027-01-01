@@ -12,7 +12,7 @@ a ranked "what next" pile and a map of everything that is still open.
 > Formerly **kbkit**. The old names (`kbkit` command, `kbkit.toml`, `KBKIT_*` variables) still work
 > for one release and print a hint to rename them.
 
-> **Work in progress — for about three years now.** This is the toolchain I run my own notes,
+> **Work in progress, since 2026.** This is the toolchain I run my own notes,
 > projects and machines on, extracted so others can use it. It changes often; expect sharp
 > edges and renamed flags. Everything in the screenshots is invented demo data.
 
