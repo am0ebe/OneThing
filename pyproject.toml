@@ -8,7 +8,7 @@ version = "0.2.0"
 description = "A markdown knowledge base you drive with your keyboard, your phone and a todo board."
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD_PARTY.md"]
 requires-python = ">=3.11"
 authors = [{ name = "am0ebe" }]
 dependencies = []          # stdlib only · mksite builds its own MkDocs venv under `work` on first run
@@ -17,7 +17,7 @@ dependencies = []          # stdlib only · mksite builds its own MkDocs venv un
 cal = ["caldav>=1.4", "icalendar>=6"]   # onething cal: todo <-> CalDAV sync
 
 [project.urls]
-Source = "https://github.com/am0ebe/onething"
+Source = "https://github.com/am0ebe/OneThing"
 
 [project.scripts]
 onething = "onething_cli:main"

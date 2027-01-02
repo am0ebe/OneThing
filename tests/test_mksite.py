@@ -12,6 +12,7 @@ Run:  python3 tests/test_mksite.py
 Exit: 0 all pass - 1 failure.
 """
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -591,9 +592,19 @@ def test_venv():
         check(mksite.venv_ok(good), "interpreter runs + imports mkdocs -> ok")
         calls, real_run, real_venv = [], mksite.subprocess.run, mksite.VENV
         mksite.VENV = bad
-        mksite.subprocess.run = lambda cmd, **k: calls.append(cmd) or subprocess.CompletedProcess(cmd, 1)
+        mksite.subprocess.run = lambda cmd, **k: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0)
         try:
             mksite.ensure_venv()
+            mksite.subprocess.run = lambda cmd, **k: subprocess.CompletedProcess(cmd, 1)     # no ensurepip (Debian / Ubuntu)
+            err, real_err = io.StringIO(), sys.stderr
+            sys.stderr = err
+            try:
+                mksite.ensure_venv(); code = None
+            except SystemExit as e:
+                code = e.code
+            finally:
+                sys.stderr = real_err
+            check(code == 2 and "apt install python3-venv" in err.getvalue(), "python without venv support -> a hint and exit 2, no traceback")
         finally:
             mksite.subprocess.run, mksite.VENV = real_run, real_venv
         aside = [x for x in tmp.iterdir() if x.name.startswith("venv.broken-")]

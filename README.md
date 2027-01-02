@@ -2,12 +2,25 @@
 
 **A markdown knowledge base you can drive with your keyboard, your phone and a todo board.**
 
-Point it at a folder of plain `.md` files. onething builds a browsable HTML site from it,
-serves it locally with in-place editing, gives you a terminal browser with the same keys,
-and turns your todo files into a calm "today" page (the one thing, then a few more), a board,
-a ranked "what next" pile and a map of everything that is still open.
+Point it at a folder of plain `.md` files. You get a website of your notes that runs on your own
+machine and can be edited in the browser, and your todo files become a board, a ranked
+"what next" list and a page with the one thing to do today. The files stay yours: no database,
+no account, no cloud.
 
 ![board view of the demo tree](docs/shots/board.png)
+
+**Try it** with the invented demo notes (tested on Linux; needs Python 3.11+ and git, on
+Debian and Ubuntu also `sudo apt install python3-venv`):
+
+```sh
+git clone --recurse-submodules https://github.com/am0ebe/OneThing.git
+cd OneThing
+ONETHING_CONFIG=demo/onething.toml bin/onething serve
+```
+
+The first start takes about half a minute, then open <http://localhost:8020>. Ctrl+C stops it.
+Nothing is installed on your system: it only writes to the clone and `~/.cache/onething-demo`.
+For your own notes, go on with [Install](#install).
 
 > Formerly **kbkit**. The old names (`kbkit` command, `kbkit.toml`, `KBKIT_*` variables) still work
 > for one release and print a hint to rename them.
@@ -81,12 +94,12 @@ The terminal browser on the same demo tree (`onething tui`, zoomed into the blog
 
 ## Install
 
-Needs Python 3.11+ and git. The first build creates its own virtualenv with MkDocs Material
-(under the `work` folder from your config, never inside your notes).
+Needs Python 3.11+ (with `venv`) and git. The first build creates its own virtualenv with MkDocs
+Material (under the `work` folder from your config, never inside your notes).
 
 ```sh
-git clone --recurse-submodules https://github.com/am0ebe/onething.git
-cd onething
+git clone --recurse-submodules https://github.com/am0ebe/OneThing.git
+cd OneThing
 uv tool install .                               # `onething` on PATH (or: pipx install .)
 ```
 
@@ -105,7 +118,6 @@ ONETHING_CONFIG=~/notes/onething.toml onething serve     # build + serve with ed
 ONETHING_CONFIG=~/notes/onething.toml onething tui       # the terminal browser
 ```
 
-Try the bundled demo first: `ONETHING_CONFIG=demo/onething.toml onething serve`.
 Running `onething` from inside a folder that holds a `onething.toml` needs no `ONETHING_CONFIG`.
 
 ## How the files are written
@@ -221,5 +233,6 @@ the tests row is a ⚠️ that names the files, and in `--ci` a failure.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Vendored mermaid and plotly.js keep their MIT licenses.
+MIT — see [LICENSE](LICENSE). Bundled mermaid and plotly.js keep their own MIT licenses
+([THIRD_PARTY.md](THIRD_PARTY.md)).
 browsefiles is its own repository.
