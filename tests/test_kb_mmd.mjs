@@ -79,7 +79,8 @@ ok(M.srcOf(D.getElementById("d1")) === SRC1 && M.srcOf(D.getElementById("d2")) =
   const svg = ov().querySelector("svg"), box = ov().querySelector(".kb-mmd-box");
   ok(svg.getAttribute("width") === null && svg.style.maxWidth === "none" && svg.style.width === "600px" && svg.style.height === "300px",
      `svg sized from viewBox × k (crisp, no bitmap scale): ${svg.style.width} × ${svg.style.height}`);
-  ok(box.style.transform === "translate(200px,250px)", `fitted + centred in 1000×800 (${box.style.transform})`);
+  ok(box.style.transform.replace(/\s/g, "") === "translate(200px,250px)",      // newer jsdom prints a space after the comma
+`fitted + centred in 1000×800 (${box.style.transform})`);
 
   key("+"); ok(near(M.view().k, 3 * 1.25), `+ -> zoom in (${M.view().k})`);
   key("-"); ok(near(M.view().k, 3), "- -> back");

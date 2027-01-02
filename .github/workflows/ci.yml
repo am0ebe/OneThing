@@ -34,7 +34,7 @@ jobs:
       - name: tools
         run: |
           python -m pip install --upgrade pip build
-          npm install --no-save --no-audit --no-fund jsdom
+          npm install --no-save --no-audit --no-fund jsdom@31.3.0     # pinned: a new jsdom must not turn CI red by itself
       - name: MkDocs venv (the tests that build a real site need one; the demo build reuses it)
         run: |
           python -m venv "$RUNNER_TEMP/mkdocs-venv"
