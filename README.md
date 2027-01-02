@@ -19,7 +19,8 @@ ONETHING_CONFIG=demo/onething.toml bin/onething serve
 ```
 
 The first start takes about half a minute, then open <http://localhost:8020>. Ctrl+C stops it.
-Nothing is installed on your system: it only writes to the clone and `~/.cache/onething-demo`.
+Nothing is installed on your system: it only writes to the clone, `~/.cache/onething-demo` and
+pip's download cache (`~/.cache/pip`).
 For your own notes, go on with [Install](#install).
 
 > Formerly **kbkit**. The old names (`kbkit` command, `kbkit.toml`, `KBKIT_*` variables) still work
